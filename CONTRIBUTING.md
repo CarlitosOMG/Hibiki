@@ -2,8 +2,7 @@
 
 Fork the project and branch from updated main. Use a short name such as
 feat/media-events or fix/idle-redraw. Open one pull request per behavior.
-Discuss substantial changes first. A license is pending, so please hold external
-code contributions until the owner publishes the licensing terms.
+Discuss substantial changes first. By submitting changes, you confirm you have the right to share them under the [Hibiki Noncommercial License](LICENSE). You retain copyright in your contributions. Do not submit incompatible third-party code, fonts or media.
 
 ## Commits
 

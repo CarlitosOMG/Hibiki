@@ -11,5 +11,5 @@ integration or graphical effects are available yet.
 [Architecture](docs/ARCHITECTURE.md) · [Current status](docs/STATUS.md) ·
 [Contributing](CONTRIBUTING.md)
 
-The project intends to release as open source. License selection is pending.
+Hibiki is [source available](LICENSE) for noncommercial use. Commercial use and sales require prior written permission.
 Hibiki is independent of music services and includes no music catalog.
