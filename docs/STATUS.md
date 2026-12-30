@@ -1,18 +1,26 @@
-# Phase 0 — Repository foundation
+# Phase 0 — Local foundation verified, GitHub pending
 
-Base: main. Topic: chore/project-foundation. No version has shipped.
-The workspace contains only a version-printing binary. Windows CI, contribution
-rules, roadmap and architecture notes are ready for review.
+Base main, branch chore/project-foundation. No release yet. Windows MSVC
+Rust 1.101.0 passed fmt, locked check, Clippy with warnings denied, one
+startup integration test and cargo run on a clean export. The executable
+prints Hibiki 0.1.0-dev.1. No graphical window or media features yet.
 
-## Next session
+LICENSE contains project-specific noncommercial terms. Preserve source
+availability, do not label the project open source. Review before publishing.
 
-1. Verify stable Rust MSVC and run [Windows checks](DEVELOPMENT.md).
-   Cargo was unavailable during setup. Validate the initial lockfile with Cargo.
-2. Confirm the owner's license choice and add the full license before release.
-3. With owner authorization, push the branch and open a PR. Verify CI and
-   configure [main protection](GOVERNANCE.md). Neither is confirmed active.
-4. Begin 0.1 with a plain winit window. Validate close and resize before adding
-   a transparent GPU surface. Record manual checks on Windows.
+## Finish Phase 0
 
-Local Git checks cover ignored artifacts and tracked sources. No runtime
-measurements, hosted CI results or Spotify integration are available yet.
+- Verify origin is CarlitosOMG/Hibiki, the working tree and local Git identity.
+  Use the owner's GitHub noreply address for owner sessions only.
+- With explicit authorization push the foundation branch, open its PR to main,
+  check hosted CI, configure and verify docs/GOVERNANCE.md. Confirm that
+  Windows Rust is the reported check name. Do not block solo PRs on self-review.
+- Merge only with authorization. Sync main by fast-forward and record results.
+
+## Next implementation
+
+Branch feat/native-window from updated main. Add a minimal winit event loop,
+one resizable window and clean exit. Preserve version output via --version
+and update the startup test to pass that flag before the GUI launch changes.
+Check resize, close and idle redraw behavior manually. Leave GPU transparency,
+Spotify and audio for later tasks. See docs/ROADMAP.md.
