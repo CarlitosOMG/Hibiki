@@ -2,12 +2,21 @@
 
 Install Visual Studio Build Tools with Desktop development with C++ and the
 Windows SDK. Install stable Rust MSVC through https://rustup.rs. Reopen
-PowerShell at the repository root and run:
+PowerShell at the repository root. Verify the active toolchain is
+`stable-x86_64-pc-windows-msvc` and includes rustfmt and Clippy.
 
 ~~~powershell
-rustup default stable
-rustup component add rustfmt clippy
+rustup show active-toolchain
+rustup component list --installed
 rustc -Vv
+cargo -V
+~~~
+
+If needed, run `rustup override set stable-x86_64-pc-windows-msvc` at the
+repository root and install missing components with
+`rustup component add rustfmt clippy`. Run the checks:
+
+~~~powershell
 cargo fmt --all -- --check
 cargo check --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings

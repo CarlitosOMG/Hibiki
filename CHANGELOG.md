@@ -2,6 +2,6 @@
 
 ## Unreleased
 
-- Added the Rust workspace and startup version check.
+- Added the Rust workspace, version output and startup integration test.
 - Defined contribution, review and release procedures.
-- Adopted noncommercial source-available terms and added a startup integration test.
+- Adopted noncommercial source-available terms.
