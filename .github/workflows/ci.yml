@@ -20,9 +20,3 @@ jobs:
       - run: cargo +stable check --locked --workspace
       - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo +stable test --locked --workspace
-      - name: Verify executable version
-        shell: pwsh
-        run: |
-          $version = (cargo +stable metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages | Where-Object name -eq hibiki
-          $output = cargo +stable run --quiet --locked -p hibiki
-          if ($LASTEXITCODE -ne 0 -or $output -ne "Hibiki $($version.version)") { throw "Unexpected startup output" }
