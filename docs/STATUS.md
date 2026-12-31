@@ -1,30 +1,24 @@
-# 0.1.0 — Click-through implemented locally
+# 0.1.0 — Transparent window milestone complete
 
 Phase 0 is complete. [PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1)
 established the workspace. The owner confirmed the [license](../LICENSE) and
 [main rules](GOVERNANCE.md). The [foundation checks](https://github.com/CarlitosOMG/Hibiki/actions/runs/52868174000)
 passed on `main` at `d45bf18`.
 
-## Transparent client area
+## Windows acceptance
 
-On `feat/native-window`, winit and wgpu present a transparent Windows client
-area through [DirectComposition](decisions/0002-composition.md). The native
-frame remains resizable. The loop waits between redraws and skips minimized
-or zero-sized windows. The workspace version is still `0.1.0-dev.1`.
+The owner accepted the 0.1.0 milestone on `feat/native-window` after testing
+the release build. With Hibiki focused, F8 passed clicks to the window below.
+Ctrl+Shift+F8 restored mouse control. The test instance closed normally.
 
-Local [checks](DEVELOPMENT.md) passed, including the interactive transparency
-test before and after resize and minimize/restore. [Idle measurements](PERFORMANCE.md)
-cover the release build. A separate test copy recovered from simulated
-acquisition timeouts, surface loss and outdated configuration.
+Local [checks](DEVELOPMENT.md) passed. Debug and release tests verified
+[transparency](decisions/0002-composition.md) after resize and minimize/restore,
+shortcut conflicts, recovery while minimized and clean exit. [Measurements](PERFORMANCE.md)
+confirmed on-demand presentation and idle behavior. A separate test copy
+recovered from simulated timeouts, surface loss and outdated configuration.
 
-## Click-through and recovery
+## Next
 
-Press F8 with Hibiki focused to pass clicks through the window. Ctrl+Shift+F8
-restores input globally. Alt+Tab back to Hibiki and press Escape as a fallback.
-If Windows refuses the shortcut, the window stays interactive.
-
-Debug and release tests verified the target behind the window, local recovery,
-shortcut conflicts and release, and the recovery message while minimized.
-Next, [verify the physical shortcut and mouse](DEVELOPMENT.md) before closing
-the [0.1 milestone](ROADMAP.md). Additional DPI settings, graphics drivers
-and full device loss remain unverified.
+The workspace remains at `0.1.0-dev.1` pending a separate [release](GOVERNANCE.md#releases).
+The [0.2 milestone](ROADMAP.md) awaits owner authorization. Additional DPI
+settings, graphics drivers and full device loss remain unverified.
