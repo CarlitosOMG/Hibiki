@@ -21,6 +21,7 @@ const HOTKEY_ID: i32 = 1;
 #[derive(Default)]
 pub(super) struct ClickThrough {
     active: bool,
+    conflict: bool,
     modifiers: ModifiersState,
     restore_requested: Rc<Cell<bool>>,
 }
@@ -32,6 +33,16 @@ enum Action {
 }
 
 impl ClickThrough {
+    pub(super) fn title(&self) -> &'static str {
+        if self.active {
+            PASSIVE_TITLE
+        } else if self.conflict {
+            "Hibiki — Click-through off: Ctrl+Shift+F8 unavailable"
+        } else {
+            TITLE
+        }
+    }
+
     pub(super) fn install(&self, builder: &mut EventLoopBuilder<()>) {
         let pending = self.restore_requested.clone();
         builder.with_msg_hook(move |raw| {
@@ -97,17 +108,16 @@ impl ClickThrough {
                 "Cannot reserve Ctrl+Shift+F8: {}",
                 io::Error::last_os_error()
             );
-            window.set_title("Hibiki — Click-through off: Ctrl+Shift+F8 unavailable");
+            self.conflict = true;
             return;
         }
 
+        self.conflict = false;
         self.active = true;
         if let Err(error) = window.set_cursor_hittest(false) {
             self.unregister();
             eprintln!("Cannot enable click-through: {error}");
-            return;
         }
-        window.set_title(PASSIVE_TITLE);
     }
 
     fn restore(&mut self, window: &Window) {
@@ -123,7 +133,6 @@ impl ClickThrough {
             return;
         }
         self.unregister();
-        window.set_title(TITLE);
         window.focus_window();
     }
 

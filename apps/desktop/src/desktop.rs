@@ -1,8 +1,10 @@
 mod input;
 mod renderer;
+mod windows_media;
 
 use std::time::{Duration, Instant};
 
+use hibiki::media::{Selection, Snapshot};
 use input::ClickThrough;
 use renderer::{Redraw, Renderer};
 use winit::{
@@ -23,6 +25,10 @@ pub fn run() -> Result<(), DesktopError> {
     let event_loop = builder.build()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.listen_device_events(DeviceEvents::Never);
+    app.monitor = windows_media::Monitor::start(event_loop.create_proxy()).ok();
+    if app.monitor.is_none() {
+        app.media.update(Snapshot::Unavailable);
+    }
 
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
@@ -30,6 +36,8 @@ pub fn run() -> Result<(), DesktopError> {
 
 #[derive(Default)]
 struct Desktop {
+    monitor: Option<windows_media::Monitor>,
+    media: Selection,
     click_through: ClickThrough,
     renderer: Option<Renderer>,
     error: Option<DesktopError>,
@@ -53,6 +61,16 @@ fn after_redraw(result: Redraw, retried: &mut bool) -> ControlFlow {
 }
 
 impl Desktop {
+    fn title(&self) -> String {
+        format!("{} | {}", self.click_through.title(), self.media.caption())
+    }
+
+    fn update_title(&self) {
+        if let Some(renderer) = &self.renderer {
+            renderer.window.set_title(&self.title());
+        }
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: DesktopError) {
         self.error = Some(error);
         self.renderer = None;
@@ -67,7 +85,7 @@ impl ApplicationHandler for Desktop {
         }
 
         let attributes = Window::default_attributes()
-            .with_title(input::TITLE)
+            .with_title(self.title())
             .with_inner_size(LogicalSize::new(800, 450))
             .with_visible(false)
             .with_transparent(true)
@@ -87,9 +105,20 @@ impl ApplicationHandler for Desktop {
         }
     }
 
+    fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+        if let Some(snapshot) = self.monitor.as_ref().and_then(windows_media::Monitor::take) {
+            self.media.update(snapshot);
+            self.update_title();
+        }
+    }
+
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {
         if let Some(renderer) = &self.renderer {
+            let before = self.click_through.title();
             self.click_through.restore_if_requested(&renderer.window);
+            if before != self.click_through.title() {
+                self.update_title();
+            }
         }
     }
 
@@ -110,7 +139,11 @@ impl ApplicationHandler for Desktop {
 
         match event {
             WindowEvent::ModifiersChanged(_) | WindowEvent::KeyboardInput { .. } => {
+                let before = self.click_through.title();
                 self.click_through.handle_event(window, &event);
+                if before != self.click_through.title() {
+                    self.update_title();
+                }
             }
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
                 self.renderer = None;
