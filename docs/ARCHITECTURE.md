@@ -8,10 +8,15 @@ immutable snapshots to the player, lyrics and renderer. Keep platform handles
 out of shared models. Estimate position from a monotonic clock and reset on
 pause, seek or track change. Discard stale artwork by track generation.
 
-Keep winit on the main thread. Use wgpu surfaces per window, sharing a device
-where supported. Schedule redraws only while visible state changes. Handle
-zero-sized windows and lost surfaces before drawing. Release surfaces on exit.
-Do not block the event loop on disk, network or audio processing.
+The [Windows desktop handler](../apps/desktop/src/desktop.rs) owns one winit
+window on the main thread. It creates the window on resume, requests a redraw
+on creation and nonzero resize, and waits for events between updates. Closing
+the window releases it and exits the event loop. Version queries bypass winit.
+
+When adding wgpu, keep the surface with its window and share the device where
+supported. Reconfigure at a nonzero physical size, recover lost surfaces and
+present only on `RedrawRequested`. Release the surface before its window.
+Keep disk, network and audio processing off the event loop.
 
 Theme files select built-in effects and validated parameters. Keep parsing,
 timing and text layout separate. Cache glyphs and textures with explicit
