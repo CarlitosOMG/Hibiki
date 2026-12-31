@@ -4,8 +4,9 @@ A Windows-first desktop companion for music, built in native Rust.
 The goal is a customizable player, animated lyrics, lighting and wallpapers
 with built-in styles and optional community themes.
 
-**Phase 0.** The executable currently prints its version. No player, Spotify
-integration or graphical effects are available yet.
+**0.1.0 in development.** Run `cargo run --locked -p hibiki` on Windows to
+open a blank, resizable native window. Close it with the title bar or Alt+F4.
+Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
 
 [Build and test](docs/DEVELOPMENT.md) · [Roadmap](docs/ROADMAP.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Current status](docs/STATUS.md) ·

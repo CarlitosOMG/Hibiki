@@ -1,19 +1,21 @@
-# Phase 0 — Complete
+# 0.1.0 — Native window in progress
 
-[PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1) landed on `main` by
-rebase at `e9556c9`. The owner confirmed the [Hibiki Noncommercial License](../LICENSE)
-and the [main branch rules](GOVERNANCE.md).
+Phase 0 is complete. [PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1)
+established the workspace. The owner confirmed the [license](../LICENSE) and
+[main rules](GOVERNANCE.md). The [foundation checks](https://github.com/CarlitosOMG/Hibiki/actions/runs/52868174000)
+passed on `main` at `d45bf18`.
 
-## Acceptance checks
+## First iteration
 
-- A clean Windows checkout of `e9556c9` passed the [development checks](DEVELOPMENT.md)
-  and a locked workspace build with Rust and Cargo 1.101.0 on x64 MSVC.
-  The startup test passed and the executable printed `Hibiki 0.1.0-dev.1`.
-- [Windows Rust](https://github.com/CarlitosOMG/Hibiki/actions/runs/52867743964)
-  passed on `main` after integration.
-- The [active ruleset](https://github.com/CarlitosOMG/Hibiki/rules/30938355)
-  requires a PR, green Windows Rust CI, resolved conversations and linear
-  history. It blocks deletion and force pushes. [PR #2](https://github.com/CarlitosOMG/Hibiki/pull/2)
-  verified the CI and conversation requirements and was closed without merging.
+On `feat/native-window`, Hibiki opens a blank, resizable Windows window using
+winit 0.30.13. The main thread waits between events. Run with `--version` or
+`-V` for the version alone. The workspace remains at `0.1.0-dev.1`.
 
-The next [roadmap](ROADMAP.md) milestone awaits owner authorization.
+Local [checks](DEVELOPMENT.md) passed on Windows, including the interactive
+resize, minimize, restore and close test. See the [idle measurements](PERFORMANCE.md).
+
+## Next
+
+Add a wgpu surface and verify transparent presentation on demand, including
+recovery after zero-sized resizes. Desktop click-through is also required
+before closing the [0.1 milestone](ROADMAP.md).
