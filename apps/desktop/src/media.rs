@@ -1,0 +1,187 @@
+//! Owned presentation data. Windows handles stay with the media worker.
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionId(pub u64);
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Playback {
+    Playing,
+    Paused,
+    Stopped,
+    Changing,
+    Opened,
+    #[default]
+    Unknown,
+}
+
+impl Playback {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Playing => "Playing",
+            Self::Paused => "Paused",
+            Self::Stopped => "Stopped",
+            Self::Changing => "Changing",
+            Self::Opened => "Ready",
+            Self::Unknown => "State unavailable",
+        }
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Track {
+    pub title: String,
+    pub artist: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Session {
+    pub id: SessionId,
+    pub source: String,
+    pub track: Track,
+    pub playback: Playback,
+}
+
+impl Session {
+    pub fn label(&self) -> String {
+        let source = if self.source.is_empty() {
+            "Unknown app"
+        } else {
+            &self.source
+        };
+        let title = if self.track.title.is_empty() {
+            "Unknown track"
+        } else {
+            &self.track.title
+        };
+        let mut text = format!("{} · {title}", self.playback.label());
+        if !self.track.artist.is_empty() {
+            text.push_str(" — ");
+            text.push_str(&self.track.artist);
+        }
+        format!("{text} · {source}")
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum Snapshot {
+    #[default]
+    Loading,
+    Unavailable,
+    Ready {
+        sessions: Vec<Session>,
+        current: Option<SessionId>,
+    },
+}
+
+#[derive(Default)]
+pub struct Selection {
+    snapshot: Snapshot,
+    pinned: Option<SessionId>,
+}
+
+impl Selection {
+    pub fn update(&mut self, snapshot: Snapshot) {
+        self.snapshot = snapshot;
+        if let Some(id) = self.pinned {
+            self.pin(Some(id));
+        }
+    }
+
+    pub fn pin(&mut self, id: Option<SessionId>) {
+        self.pinned = id.filter(|id| self.sessions().iter().any(|s| s.id == *id));
+    }
+
+    pub fn pinned(&self) -> Option<SessionId> {
+        self.pinned
+    }
+
+    pub fn sessions(&self) -> &[Session] {
+        match &self.snapshot {
+            Snapshot::Ready { sessions, .. } => sessions,
+            _ => &[],
+        }
+    }
+
+    pub fn selected(&self) -> Option<&Session> {
+        let Snapshot::Ready { sessions, current } = &self.snapshot else {
+            return None;
+        };
+        let id = self.pinned.or(*current);
+        sessions
+            .iter()
+            .find(|s| Some(s.id) == id)
+            .or_else(|| sessions.iter().find(|s| s.playback == Playback::Playing))
+            .or_else(|| sessions.first())
+    }
+
+    pub fn caption(&self) -> String {
+        match &self.snapshot {
+            Snapshot::Loading => "Looking for media…".into(),
+            Snapshot::Unavailable => "Windows media unavailable".into(),
+            Snapshot::Ready { .. } => self
+                .selected()
+                .map_or_else(|| "No media sessions".into(), |session| session.label()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(id: u64, title: &str, playback: Playback) -> Session {
+        Session {
+            id: SessionId(id),
+            source: "Same browser".into(),
+            track: Track {
+                title: title.into(),
+                artist: String::new(),
+            },
+            playback,
+        }
+    }
+
+    #[test]
+    fn pin_survives_reordering_track_changes_and_pause_in_the_same_app() {
+        let mut model = Selection::default();
+        let a = || session(1, "First", Playback::Playing);
+        model.update(Snapshot::Ready {
+            sessions: vec![a(), session(2, "Second", Playback::Playing)],
+            current: Some(SessionId(1)),
+        });
+        assert!(model.caption().contains("First"));
+        model.pin(Some(SessionId(2)));
+        assert!(model.caption().contains("Second"));
+        model.update(Snapshot::Ready {
+            sessions: vec![session(2, "Third", Playback::Paused), a()],
+            current: Some(SessionId(1)),
+        });
+        assert_eq!(model.caption(), "Paused · Third · Same browser");
+        model.pin(None);
+        assert!(model.caption().contains("First"));
+    }
+
+    #[test]
+    fn missing_sessions_and_denied_access_clear_old_metadata() {
+        let mut model = Selection::default();
+        model.update(Snapshot::Ready {
+            sessions: vec![session(1, "Old", Playback::Paused)],
+            current: None,
+        });
+        model.pin(Some(SessionId(1)));
+        model.update(Snapshot::Ready {
+            sessions: vec![session(2, "", Playback::Playing)],
+            current: None,
+        });
+        assert_eq!(model.pinned(), None);
+        assert_eq!(model.caption(), "Playing · Unknown track · Same browser");
+        model.update(Snapshot::Ready {
+            sessions: vec![],
+            current: None,
+        });
+        assert_eq!(model.caption(), "No media sessions");
+        model.update(Snapshot::Unavailable);
+        assert!(model.selected().is_none());
+        assert_eq!(model.caption(), "Windows media unavailable");
+    }
+}
