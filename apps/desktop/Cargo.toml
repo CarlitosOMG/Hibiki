@@ -6,6 +6,8 @@ publish = false
 license-file = "../../LICENSE"
 
 [target.'cfg(windows)'.dependencies]
+pollster = "1.0.3"
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 
 [target.'cfg(windows)'.dev-dependencies]

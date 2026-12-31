@@ -1,70 +1,167 @@
+mod renderer;
+
+use std::time::{Duration, Instant};
+
+use renderer::{Redraw, Renderer};
 use winit::{
     application::ApplicationHandler,
-    dpi::LogicalSize,
-    error::OsError,
-    event::WindowEvent,
+    dpi::{LogicalSize, PhysicalSize},
+    event::{StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop},
+    platform::windows::WindowAttributesExtWindows,
     window::{Window, WindowId},
 };
 
-pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+type DesktopError = Box<dyn std::error::Error>;
+
+pub fn run() -> Result<(), DesktopError> {
     let event_loop = EventLoop::new()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.listen_device_events(DeviceEvents::Never);
 
     let mut app = Desktop::default();
     event_loop.run_app(&mut app)?;
-    if let Some(error) = app.creation_error {
-        return Err(error.into());
-    }
-    Ok(())
+    app.error.map_or(Ok(()), Err)
 }
 
 #[derive(Default)]
 struct Desktop {
-    window: Option<Window>,
-    creation_error: Option<OsError>,
+    renderer: Option<Renderer>,
+    error: Option<DesktopError>,
+    occluded: bool,
+    retried: bool,
+}
+
+fn drawable(size: PhysicalSize<u32>, occluded: bool, minimized: bool) -> bool {
+    !occluded && !minimized && size.width > 0 && size.height > 0
+}
+
+// A static scene has no next frame to recover a missed acquisition. Allow
+// one delayed retry, then wait for a new invalidation even on persistent errors.
+fn after_redraw(result: Redraw, retried: &mut bool) -> ControlFlow {
+    *retried = matches!(result, Redraw::Retry) && !*retried;
+    if *retried {
+        ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(50))
+    } else {
+        ControlFlow::Wait
+    }
+}
+
+impl Desktop {
+    fn fail(&mut self, event_loop: &ActiveEventLoop, error: DesktopError) {
+        self.error = Some(error);
+        self.renderer = None;
+        event_loop.exit();
+    }
 }
 
 impl ApplicationHandler for Desktop {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() || event_loop.exiting() {
+        if self.renderer.is_some() || event_loop.exiting() {
             return;
         }
 
         let attributes = Window::default_attributes()
             .with_title("Hibiki")
             .with_inner_size(LogicalSize::new(800, 450))
+            .with_visible(false)
+            .with_transparent(true)
+            .with_no_redirection_bitmap(true)
             .with_resizable(true);
-        match event_loop.create_window(attributes) {
-            Ok(window) => {
-                window.request_redraw();
-                self.window = Some(window);
+        let result = event_loop
+            .create_window(attributes)
+            .map_err(DesktopError::from)
+            .and_then(|window| pollster::block_on(Renderer::new(window)));
+        match result {
+            Ok(renderer) => {
+                renderer.window.set_visible(true);
+                renderer.window.request_redraw();
+                self.renderer = Some(renderer);
             }
-            Err(error) => {
-                self.creation_error = Some(error);
-                event_loop.exit();
+            Err(error) => self.fail(event_loop, error),
+        }
+    }
+
+    fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            if let Some(renderer) = &self.renderer {
+                renderer.window.request_redraw();
             }
         }
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(window) = self.window.as_ref().filter(|window| window.id() == id) else {
+        let Some(renderer) = self.renderer.as_mut().filter(|r| r.window.id() == id) else {
             return;
         };
+        let window = &renderer.window;
 
         match event {
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
-                self.window = None;
+                self.renderer = None;
                 event_loop.exit();
             }
-            WindowEvent::Resized(size) if size.width > 0 && size.height > 0 => {
-                window.request_redraw();
+            WindowEvent::Occluded(hidden) => {
+                self.occluded = hidden;
+                event_loop.set_control_flow(ControlFlow::Wait);
+                self.retried = false;
+                if !hidden {
+                    window.request_redraw();
+                }
+            }
+            WindowEvent::Resized(size) => {
+                event_loop.set_control_flow(ControlFlow::Wait);
+                self.retried = false;
+                if drawable(size, self.occluded, window.is_minimized() == Some(true)) {
+                    window.request_redraw();
+                }
             }
             WindowEvent::RedrawRequested => {
-                // Future wgpu presentation belongs here. Never queue the next frame unconditionally.
+                // Read the latest physical size once for all coalesced resize events.
+                let size = window.inner_size();
+                if !drawable(size, self.occluded, window.is_minimized() == Some(true)) {
+                    return;
+                }
+                match renderer.redraw(size) {
+                    Ok(result) => {
+                        event_loop.set_control_flow(after_redraw(result, &mut self.retried))
+                    }
+                    Err(error) => self.fail(event_loop, error),
+                }
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_successful_frame_or_a_second_failure_returns_to_idle() {
+        let mut retried = false;
+        assert_eq!(after_redraw(Redraw::Done, &mut retried), ControlFlow::Wait);
+        assert!(matches!(
+            after_redraw(Redraw::Retry, &mut retried),
+            ControlFlow::WaitUntil(_)
+        ));
+        assert_eq!(after_redraw(Redraw::Retry, &mut retried), ControlFlow::Wait);
+        assert!(matches!(
+            after_redraw(Redraw::Retry, &mut retried),
+            ControlFlow::WaitUntil(_)
+        ));
+        assert_eq!(after_redraw(Redraw::Done, &mut retried), ControlFlow::Wait);
+    }
+
+    #[test]
+    fn only_visible_nonzero_windows_can_draw() {
+        let size = PhysicalSize::new(800, 450);
+        assert!(drawable(size, false, false));
+        assert!(!drawable(PhysicalSize::new(0, 450), false, false));
+        assert!(!drawable(PhysicalSize::new(800, 0), false, false));
+        assert!(!drawable(size, true, false));
+        assert!(!drawable(size, false, true));
     }
 }
