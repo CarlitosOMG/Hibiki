@@ -4,7 +4,7 @@ Targets are acceptance gates, not release dates. Only mark shipped after testing
 
 | Target | Deliverable | Acceptance gate |
 | --- | --- | --- |
-| Phase 0 | Repository foundation | Clean checkout builds on Windows, CI passes, owner confirms license and main rules |
+| Phase 0 | Repository foundation ([complete](STATUS.md)) | Clean checkout builds on Windows, CI passes, owner confirms license and main rules |
 | 0.1 | Transparent window | Click through to desktop, redraw on demand, recover after resize and exit cleanly |
 | 0.2 | Windows media | Select a session, reflect pause/track changes, disable unsupported controls |
 | 0.3 | Edge lighting | Adjust palette and thickness, stop frames after fade-out |
