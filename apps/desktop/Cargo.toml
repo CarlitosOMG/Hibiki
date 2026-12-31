@@ -1,0 +1,6 @@
+[package]
+name = "hibiki"
+version.workspace = true
+edition.workspace = true
+publish = false
+license-file = "../../LICENSE"
