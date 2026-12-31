@@ -1,4 +1,4 @@
-# 0.1.0 — Transparent window milestone complete
+# 0.1.0 — Transparent window milestone complete on main
 
 Phase 0 is complete. [PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1)
 established the workspace. The owner confirmed the [license](../LICENSE) and
@@ -7,15 +7,19 @@ passed on `main` at `d45bf18`.
 
 ## Windows acceptance
 
-The owner accepted the 0.1.0 milestone on `feat/native-window` after testing
-the release build. With Hibiki focused, F8 passed clicks to the window below.
-Ctrl+Shift+F8 restored mouse control. The test instance closed normally.
+The owner verified click-through with F8 and recovery with Ctrl+Shift+F8 on
+the release build. [PR #4](https://github.com/CarlitosOMG/Hibiki/pull/4) landed
+on `main` by rebase at `d709f42`. The 11 commits preserved the reviewed file
+contents. [Windows Rust](https://github.com/CarlitosOMG/Hibiki/actions/runs/52897563974)
+passed on the integrated commit.
 
-Local [checks](DEVELOPMENT.md) passed. Debug and release tests verified
-[transparency](decisions/0002-composition.md) after resize and minimize/restore,
-shortcut conflicts, recovery while minimized and clean exit. [Measurements](PERFORMANCE.md)
-confirmed on-demand presentation and idle behavior. A separate test copy
-recovered from simulated timeouts, surface loss and outdated configuration.
+On that checkout, [local checks](DEVELOPMENT.md) passed, including seven
+automated tests and two interactive tests in both debug and release. The
+interactive checks covered [transparency](decisions/0002-composition.md)
+after resize and restore, input recovery, shortcut conflicts and clean exit.
+See [measurements](PERFORMANCE.md) for on-demand presentation and idle behavior.
+A separate test build recovered from simulated timeouts, surface loss and
+outdated configuration.
 
 ## Next
 
