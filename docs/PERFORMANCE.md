@@ -50,3 +50,22 @@ In a separate instrumented release copy, logging after each queue presentation
 showed one frame at startup, one after resize and one after restore. There
 were zero presentations during a 2.5 s idle interval and 1.2 s minimized.
 The static clear has no continuous frame-time sample for a p95 estimate.
+
+## Click-through idle sample
+
+Release build `8ce9db7` ran on the same Windows workstation with click-through
+enabled and the restore shortcut registered. After a 30 s warm-up, the same
+PowerShell counters reported the following three idle samples.
+
+| Metric | 60 s | 60 s | 60 s | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Process CPU time added (ms) | 0 | 0 | 0 | 0 |
+| Private working set (MiB) | 72.61 | 72.55 | 72.53 | 72.55 |
+| Highest engine reading at sample time (%) | 0 | 0 | 0 | 0 |
+| Process handles | 347 | 339 | 339 | 339 |
+
+A temporary Rust probe posted F8 and Escape to its own Hibiki child before
+warm-up. It checked the native transparent style after each transition. Across
+100 cycles, handles started and ended at 350. Private bytes changed from
+116,297,728 to 116,510,720. The child stayed responsive and exited with code 0.
+The CPU and GPU readings are subject to the counter limits above.
