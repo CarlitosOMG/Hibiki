@@ -8,15 +8,22 @@ immutable snapshots to the player, lyrics and renderer. Keep platform handles
 out of shared models. Estimate position from a monotonic clock and reset on
 pause, seek or track change. Discard stale artwork by track generation.
 
-The [Windows desktop handler](../apps/desktop/src/desktop.rs) owns one winit
-window on the main thread. It creates the window on resume, requests a redraw
-on creation and nonzero resize, and waits for events between updates. Closing
-the window releases it and exits the event loop. Version queries bypass winit.
+The [Windows desktop handler](../apps/desktop/src/desktop.rs) creates one
+hidden window on resume and shows it once the DX12 device is ready. Version
+queries bypass both winit and wgpu. The [renderer](../apps/desktop/src/desktop/renderer.rs)
+owns the surface and retains the window through an `Arc`. Closing drops the
+surface before the last window reference and exits the event loop.
 
-When adding wgpu, keep the surface with its window and share the device where
-supported. Reconfigure at a nonzero physical size, recover lost surfaces and
-present only on `RedrawRequested`. Release the surface before its window.
+Creation, resize and re-exposure request a redraw. Only `RedrawRequested` can
+acquire a frame. Skip minimized, occluded and zero-area windows. Read the latest
+physical size when drawing so coalesced resizes need at most one configuration.
+Present a transparent clear through [DirectComposition](decisions/0002-composition.md).
 Keep disk, network and audio processing off the event loop.
+
+The event loop sleeps after presentation. A timeout, outdated configuration or
+lost surface gets one delayed retry. Invalidate outdated sizes and recreate a
+lost surface before configuring it again. Present a suboptimal frame and renew
+the configuration on the next invalidation. Device loss is a separate failure.
 
 Theme files select built-in effects and validated parameters. Keep parsing,
 timing and text layout separate. Cache glyphs and textures with explicit
