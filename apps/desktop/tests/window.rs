@@ -42,7 +42,8 @@ fn find_window(pid: u32) -> Option<HWND> {
     let mut hwnd = 0;
     loop {
         // SAFETY: The title is null-terminated. The OS validates the previous handle.
-        hwnd = unsafe { FindWindowExW(0, hwnd, std::ptr::null(), w!("Hibiki")) };
+        hwnd =
+            unsafe { FindWindowExW(0, hwnd, std::ptr::null(), w!("Hibiki — F8: click-through")) };
         if hwnd == 0 {
             return None;
         }
