@@ -286,6 +286,26 @@ fn keyboard_opens_and_dismisses_the_media_menu() {
         wait_for("session menu", menu_open);
         assert_ne!(PostMessageW(hwnd, WM_CANCELMODE, 0, 0), 0);
         wait_for("menu dismissal", || !menu_open());
+
+        // When Windows has published a session, exercise selection without
+        // sending playback commands or relying on any specific track name.
+        let caption = title(hwnd);
+        if !caption.contains("No media sessions") && !caption.contains("Windows media unavailable")
+        {
+            assert_ne!(PostMessageW(hwnd, WM_RBUTTONDOWN, 0, 0), 0);
+            assert_ne!(PostMessageW(hwnd, WM_RBUTTONUP, 0, 0), 0);
+            wait_for("mouse menu", menu_open);
+            assert_ne!(PostMessageW(hwnd, WM_CHAR, '1' as usize, 1), 0);
+            wait_for("selection dismissal", || !menu_open());
+            wait_for("pinned session", || title(hwnd).contains("| Pinned ·"));
+            press(hwnd, VK_F6);
+            wait_for("session menu", menu_open);
+            assert_ne!(PostMessageW(hwnd, WM_CHAR, 'f' as usize, 1), 0);
+            wait_for("automatic dismissal", || !menu_open());
+            wait_for("automatic selection", || {
+                !title(hwnd).contains("| Pinned ·")
+            });
+        }
         assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
     }
     wait_for("clean exit", || app.0.try_wait().unwrap().is_some());

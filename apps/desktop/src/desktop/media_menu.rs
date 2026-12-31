@@ -65,13 +65,13 @@ pub(super) fn choose(
         AppendMenuW(menu.0, checked(None), 1, &HSTRING::from("&Follow Windows"))?;
         for (index, session) in media.sessions().iter().enumerate() {
             choices.push(Choice::Pin(session.id));
-            let caption = format!("{}. {}", index + 1, session.label());
-            AppendMenuW(
-                menu.0,
-                checked(Some(session.id)),
-                choices.len(),
-                &label(&caption),
-            )?;
+            let number = index + 1;
+            let accelerator = if number <= 9 { "&" } else { "" };
+            let caption = HSTRING::from(format!(
+                "{accelerator}{number}. {}",
+                label(&session.label())
+            ));
+            AppendMenuW(menu.0, checked(Some(session.id)), choices.len(), &caption)?;
         }
         if media.sessions().is_empty() {
             AppendMenuW(menu.0, MF_GRAYED, 0, &label(&media.caption()))?;
