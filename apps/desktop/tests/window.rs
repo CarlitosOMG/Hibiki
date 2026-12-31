@@ -77,25 +77,31 @@ fn resize_minimize_restore_and_close() {
     // scalar arguments, and Windows rejects invalidated window handles.
     unsafe {
         assert_ne!(GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME, 0);
-        let before = dimensions(hwnd);
+        // Startup and DPI transitions can also change the bounds. Wait for
+        // our specific resize before minimizing, not just any size change.
+        let resized = if dimensions(hwnd) == (640, 360) {
+            (720, 405)
+        } else {
+            (640, 360)
+        };
         assert_ne!(
             SetWindowPos(
                 hwnd,
                 0,
                 0,
                 0,
-                640,
-                360,
+                resized.0,
+                resized.1,
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
             ),
             0
         );
-        wait_for("resize", || dimensions(hwnd) != before);
-        let resized = dimensions(hwnd);
+        wait_for("resize", || dimensions(hwnd) == resized);
         assert_ne!(ShowWindowAsync(hwnd, SW_MINIMIZE), 0);
         wait_for("minimize", || IsIconic(hwnd) != 0);
         assert_ne!(ShowWindowAsync(hwnd, SW_RESTORE), 0);
         wait_for("restore", || {
+            assert!(app.0.try_wait().unwrap().is_none(), "Unexpected child exit");
             IsIconic(hwnd) == 0 && dimensions(hwnd) == resized
         });
         assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
