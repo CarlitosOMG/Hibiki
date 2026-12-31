@@ -23,5 +23,30 @@ After 30 s of warm-up, PowerShell sampled the process three times over 60 s
 each. The change in `Process.TotalProcessorTime` was 0 ms in each interval
 at the counter's resolution. The median private working set was 1.94 MiB
 (`Win32_PerfFormattedData_PerfProc_Process.WorkingSetPrivate`). The window
-responded throughout and exited with code 0. GPU load and frame time remain
-unmeasured until a renderer is available.
+responded throughout and exited with code 0. This baseline predates GPU
+presentation.
+
+## Transparent client area
+
+Release build `ecaeea8` used DX12 and DirectComposition with a visible,
+stationary window on the same two-display setup and Balanced plan. The
+single-display reference scenario and window DPI remain unverified.
+After 30 s of warm-up, PowerShell recorded three 60 s samples.
+
+| Metric | Sample 1 | Sample 2 | Sample 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Process CPU time added (ms) | 0 | 0 | 0 | 0 |
+| Private working set (MiB) | 71.81 | 71.74 | 71.74 | 71.74 |
+| Peak engine reading at sample time (%) | 0 | 0 | 0 | 0 |
+
+CPU deltas use `Process.TotalProcessorTime` at Windows counter resolution.
+Private working set uses the same counter as the native sample. GPU readings
+are the maximum across the process's 13 GPU engines at each interval end
+(`Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine`). Brief GPU
+activity between readings can go undetected.
+The process remained responsive and exited with code 0.
+
+In a separate instrumented release copy, logging after each queue presentation
+showed one frame at startup, one after resize and one after restore. There
+were zero presentations during a 2.5 s idle interval and 1.2 s minimized.
+The static clear has no continuous frame-time sample for a p95 estimate.
