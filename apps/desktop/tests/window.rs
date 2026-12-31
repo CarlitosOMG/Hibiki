@@ -8,7 +8,10 @@ use std::{
 
 use windows_sys::{
     Win32::{
-        Foundation::{HWND, RECT},
+        Foundation::{HWND, POINT, RECT},
+        Graphics::Gdi::{
+            BLACKNESS, ClientToScreen, GetDC, GetPixel, PatBlt, ReleaseDC, UpdateWindow, WHITENESS,
+        },
         UI::WindowsAndMessaging::*,
     },
     w,
@@ -65,6 +68,58 @@ fn dimensions(hwnd: HWND) -> (i32, i32) {
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
+// Change a small test-owned backdrop without invalidating Hibiki. An opaque
+// swap chain (including a black one) cannot pass both color checks.
+fn check_transparency(hwnd: HWND) {
+    let mut point = POINT { x: 80, y: 80 };
+    // SAFETY: point is writable. The built-in STATIC class takes no creation
+    // data. We own the popup and release both DCs on the creating thread.
+    unsafe {
+        assert_ne!(ClientToScreen(hwnd, &mut point), 0);
+        let backdrop = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("STATIC"),
+            std::ptr::null(),
+            WS_POPUP,
+            point.x - 16,
+            point.y - 16,
+            32,
+            32,
+            0,
+            0,
+            0,
+            std::ptr::null(),
+        );
+        assert_ne!(backdrop, 0);
+        assert_ne!(
+            SetWindowPos(
+                backdrop,
+                hwnd,
+                0,
+                0,
+                0,
+                0,
+                SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
+            ),
+            0
+        );
+        UpdateWindow(backdrop);
+        let paint = GetDC(backdrop);
+        let screen = GetDC(0);
+        assert_ne!(paint, 0);
+        assert_ne!(screen, 0);
+        for (brush, expected) in [(WHITENESS, 0xffffff), (BLACKNESS, 0)] {
+            assert_ne!(PatBlt(paint, 0, 0, 32, 32, brush), 0);
+            wait_for("transparent client area", || {
+                GetPixel(screen, point.x, point.y) == expected
+            });
+        }
+        ReleaseDC(0, screen);
+        ReleaseDC(backdrop, paint);
+        DestroyWindow(backdrop);
+    }
+}
+
 #[test]
 #[ignore = "requires an interactive Windows desktop"]
 fn resize_minimize_restore_and_close() {
@@ -72,6 +127,7 @@ fn resize_minimize_restore_and_close() {
     let pid = app.0.id();
     wait_for("window creation", || find_window(pid).is_some());
     let hwnd = find_window(pid).unwrap();
+    check_transparency(hwnd);
 
     // SAFETY: The handle belongs to the test child. These calls pass only
     // scalar arguments, and Windows rejects invalidated window handles.
@@ -97,6 +153,7 @@ fn resize_minimize_restore_and_close() {
             0
         );
         wait_for("resize", || dimensions(hwnd) == resized);
+        check_transparency(hwnd);
         assert_ne!(ShowWindowAsync(hwnd, SW_MINIMIZE), 0);
         wait_for("minimize", || IsIconic(hwnd) != 0);
         assert_ne!(ShowWindowAsync(hwnd, SW_RESTORE), 0);
@@ -104,6 +161,7 @@ fn resize_minimize_restore_and_close() {
             assert!(app.0.try_wait().unwrap().is_none(), "Unexpected child exit");
             IsIconic(hwnd) == 0 && dimensions(hwnd) == resized
         });
+        check_transparency(hwnd);
         assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
     }
 
