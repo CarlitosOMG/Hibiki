@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added a Windows media session picker (F6 or right-click). The title bar
+  follows track, artist and playback changes for the selected session.
+
 - Added optional click-through with F8, a temporary global recovery shortcut
   (Ctrl+Shift+F8) and an Escape fallback when focused.
 - Added a transparent wgpu client area on Windows. Frames are presented on

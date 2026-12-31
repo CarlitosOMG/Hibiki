@@ -4,10 +4,28 @@ A Windows-first desktop companion for music, built in native Rust.
 The goal is a customizable player, animated lyrics, lighting and wallpapers
 with built-in styles and optional community themes.
 
-**0.1.0 milestone complete on main.** Run `cargo run --locked -p hibiki` on Windows to
+**0.2 in progress on Windows.** Run `cargo run --locked -p hibiki` on Windows to
 open a resizable window with a transparent client area. It starts interactive.
 Close it with the title bar or Alt+F4 while focused.
 Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
+
+### Media sessions
+
+Play something in an app that publishes a Windows media session. Hibiki shows
+its playback state, track, artist and source in the title bar. This information
+can also appear in the task switcher. Changing tracks or pausing in the player
+updates the title automatically.
+
+- Focus Hibiki and press **F6** or right-click its transparent client area.
+- Choose a session to pin it, even while paused. In the menu, **1** through
+  **9** select the corresponding rows. **Follow Windows** restores automatic
+  selection, as does removing the pinned session from the Windows catalog.
+- Choose **Refresh sessions** to retry access or reload missing metadata.
+  Press **Esc** to dismiss the menu.
+
+This iteration reads local Windows metadata. Use the player for playback
+controls. Selection lasts for the current run. See the
+[Windows test steps](docs/DEVELOPMENT.md#media-sessions) for provider checks.
 
 ### Mouse control
 
