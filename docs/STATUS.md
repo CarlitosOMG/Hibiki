@@ -1,26 +1,27 @@
-# Phase 0 — Local foundation verified, GitHub pending
+# Phase 0 — Foundation under review
 
-Base main, branch chore/project-foundation. No release yet. Windows MSVC
-Rust 1.101.0 passed fmt, locked check, Clippy with warnings denied, one
-startup integration test and cargo run on a clean export. The executable
-prints Hibiki 0.1.0-dev.1. No graphical window or media features yet.
+[PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1) proposes
+`chore/project-foundation` into `main`. The executable prints
+`Hibiki 0.1.0-dev.1`. The project is source available under the
+[Hibiki Noncommercial License](../LICENSE).
 
-LICENSE contains project-specific noncommercial terms. Preserve source
-availability, do not label the project open source. Review before publishing.
+## Verified
+
+- A clean Windows checkout with Rust and Cargo 1.101.0, MSVC 14.44 and
+  Windows SDK 10.0.26100.0 passed [local checks](DEVELOPMENT.md), a locked
+  workspace build and the startup integration test.
+- GitHub Actions passed `Windows Rust` on both push and pull request.
+  [Main rules](https://github.com/CarlitosOMG/Hibiki/rules/30938355) require
+  that check from GitHub Actions, a PR, resolved conversations and linear
+  history. Deletion and force pushes are blocked. Solo PRs need zero approvals.
+  Only the owner has write access. Rebase merging and automatic head branch
+  deletion are enabled.
+- [Disposable PR #2](https://github.com/CarlitosOMG/Hibiki/pull/2) was blocked
+  while CI was pending. With CI green, an open thread blocked merging until
+  resolution. The test PR was closed unmerged and its branch deleted.
 
 ## Finish Phase 0
 
-- Verify origin is CarlitosOMG/Hibiki, the working tree and local Git identity.
-  Use the owner's GitHub noreply address for owner sessions only.
-- With explicit authorization push the foundation branch, open its PR to main,
-  check hosted CI, configure and verify docs/GOVERNANCE.md. Confirm that
-  Windows Rust is the reported check name. Do not block solo PRs on self-review.
-- Merge only with authorization. Sync main by fast-forward and record results.
-
-## Next implementation
-
-Branch feat/native-window from updated main. Add a minimal winit event loop,
-one resizable window and clean exit. Preserve version output via --version
-and update the startup test to pass that flag before the GUI launch changes.
-Check resize, close and idle redraw behavior manually. Leave GPU transparency,
-Spotify and audio for later tasks. See docs/ROADMAP.md.
+- Obtain owner confirmation of the license and [main rules](GOVERNANCE.md).
+- Wait for explicit merge authorization. After integration, fast-forward
+  local `main` and record the result before starting the next milestone.
