@@ -9,10 +9,11 @@ license-file = "../../LICENSE"
 pollster = "1.0.3"
 wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
-
-[target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.52", features = [
     "Win32_Foundation",
-    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.52", features = ["Win32_Graphics_Gdi"] }

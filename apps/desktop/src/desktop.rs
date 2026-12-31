@@ -1,7 +1,9 @@
+mod input;
 mod renderer;
 
 use std::time::{Duration, Instant};
 
+use input::ClickThrough;
 use renderer::{Redraw, Renderer};
 use winit::{
     application::ApplicationHandler,
@@ -15,17 +17,20 @@ use winit::{
 type DesktopError = Box<dyn std::error::Error>;
 
 pub fn run() -> Result<(), DesktopError> {
-    let event_loop = EventLoop::new()?;
+    let mut app = Desktop::default();
+    let mut builder = EventLoop::builder();
+    app.click_through.install(&mut builder);
+    let event_loop = builder.build()?;
     event_loop.set_control_flow(ControlFlow::Wait);
     event_loop.listen_device_events(DeviceEvents::Never);
 
-    let mut app = Desktop::default();
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
 }
 
 #[derive(Default)]
 struct Desktop {
+    click_through: ClickThrough,
     renderer: Option<Renderer>,
     error: Option<DesktopError>,
     occluded: bool,
@@ -62,7 +67,7 @@ impl ApplicationHandler for Desktop {
         }
 
         let attributes = Window::default_attributes()
-            .with_title("Hibiki")
+            .with_title(input::TITLE)
             .with_inner_size(LogicalSize::new(800, 450))
             .with_visible(false)
             .with_transparent(true)
@@ -82,6 +87,12 @@ impl ApplicationHandler for Desktop {
         }
     }
 
+    fn about_to_wait(&mut self, _: &ActiveEventLoop) {
+        if let Some(renderer) = &self.renderer {
+            self.click_through.restore_if_requested(&renderer.window);
+        }
+    }
+
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         if matches!(cause, StartCause::ResumeTimeReached { .. }) {
             event_loop.set_control_flow(ControlFlow::Wait);
@@ -98,6 +109,9 @@ impl ApplicationHandler for Desktop {
         let window = &renderer.window;
 
         match event {
+            WindowEvent::ModifiersChanged(_) | WindowEvent::KeyboardInput { .. } => {
+                self.click_through.handle_event(window, &event);
+            }
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
                 self.renderer = None;
                 event_loop.exit();
