@@ -1,4 +1,5 @@
 mod input;
+mod media_menu;
 mod renderer;
 mod windows_media;
 
@@ -10,8 +11,9 @@ use renderer::{Redraw, Renderer};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalSize},
-    event::{StartCause, WindowEvent},
+    event::{ElementState, MouseButton, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, DeviceEvents, EventLoop},
+    keyboard::{Key, NamedKey},
     platform::windows::WindowAttributesExtWindows,
     window::{Window, WindowId},
 };
@@ -62,7 +64,11 @@ fn after_redraw(result: Redraw, retried: &mut bool) -> ControlFlow {
 
 impl Desktop {
     fn title(&self) -> String {
-        format!("{} | {}", self.click_through.title(), self.media.caption())
+        format!(
+            "{} | F6: media | {}",
+            self.click_through.title(),
+            self.media.caption()
+        )
     }
 
     fn update_title(&self) {
@@ -107,8 +113,11 @@ impl ApplicationHandler for Desktop {
 
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
         if let Some(snapshot) = self.monitor.as_ref().and_then(windows_media::Monitor::take) {
+            let before = self.media.caption();
             self.media.update(snapshot);
-            self.update_title();
+            if before != self.media.caption() {
+                self.update_title();
+            }
         }
     }
 
@@ -136,6 +145,35 @@ impl ApplicationHandler for Desktop {
             return;
         };
         let window = &renderer.window;
+
+        let at_cursor = matches!(
+            event,
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Right,
+                ..
+            }
+        );
+        let shortcut = matches!(
+            &event, WindowEvent::KeyboardInput { event: key, is_synthetic: false, .. }
+            if key.state == ElementState::Pressed && !key.repeat
+                && key.logical_key == Key::Named(NamedKey::F6)
+        );
+        if (shortcut || at_cursor) && self.click_through.interactive() {
+            match media_menu::choose(window, &self.media, at_cursor) {
+                Ok(Some(media_menu::Choice::Follow)) => self.media.pin(None),
+                Ok(Some(media_menu::Choice::Pin(id))) => self.media.pin(Some(id)),
+                Ok(Some(media_menu::Choice::Refresh)) => {
+                    if let Some(monitor) = &self.monitor {
+                        monitor.refresh();
+                    }
+                }
+                Ok(None) => return,
+                Err(error) => eprintln!("Could not open media menu: {error}"),
+            }
+            self.update_title();
+            return;
+        }
 
         match event {
             WindowEvent::ModifiersChanged(_) | WindowEvent::KeyboardInput { .. } => {

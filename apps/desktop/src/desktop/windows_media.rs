@@ -25,17 +25,25 @@ use winit::event_loop::EventLoopProxy;
 #[cfg(test)]
 mod tests;
 
-type Wake = Weak<SyncSender<()>>;
+struct Signal {
+    tx: SyncSender<()>,
+    refresh: AtomicBool,
+}
+
+type Wake = Weak<Signal>;
 
 pub(super) struct Monitor {
-    _wake: Arc<SyncSender<()>>,
+    wake: Arc<Signal>,
     latest: Arc<Mutex<Option<Snapshot>>>,
 }
 
 impl Monitor {
     pub fn start(proxy: EventLoopProxy<()>) -> std::io::Result<Self> {
         let (tx, rx) = sync_channel(1);
-        let wake = Arc::new(tx);
+        let wake = Arc::new(Signal {
+            tx,
+            refresh: AtomicBool::new(false),
+        });
         let sender = Arc::downgrade(&wake);
         let latest = Arc::new(Mutex::new(None));
         let output = latest.clone();
@@ -50,10 +58,12 @@ impl Monitor {
                 };
                 observe(sender, rx, publish);
             })?;
-        Ok(Self {
-            _wake: wake,
-            latest,
-        })
+        Ok(Self { wake, latest })
+    }
+
+    pub fn refresh(&self) {
+        self.wake.refresh.store(true, Ordering::Release);
+        let _ = self.wake.tx.try_send(());
     }
 
     pub fn take(&self) -> Option<Snapshot> {
@@ -65,7 +75,7 @@ impl Monitor {
 // reference disconnects the worker even when every session is idle.
 fn notify(wake: &Wake) {
     if let Some(signal) = wake.upgrade() {
-        let _ = signal.try_send(());
+        let _ = signal.tx.try_send(());
     }
 }
 
@@ -130,9 +140,11 @@ fn watch_sessions(
 
     let mut tracked = Vec::<Watch>::new();
     loop {
-        if wake.strong_count() == 0 {
+        let Some(signal) = wake.upgrade() else {
             break;
-        }
+        };
+        let refresh = signal.refresh.swap(false, Ordering::AcqRel);
+        drop(signal);
         let list = manager.GetSessions()?;
         let mut next = Vec::new();
         let first_new_id = *next_id;
@@ -148,7 +160,7 @@ fn watch_sessions(
                 next.push(watch);
             }
         }
-        let mut sessions: Vec<_> = next.iter_mut().map(|w| w.read()).collect();
+        let mut sessions: Vec<_> = next.iter_mut().map(|w| w.read(refresh)).collect();
 
         for index in 0..next.len() {
             let session = &sessions[index];
@@ -239,8 +251,8 @@ impl Watch {
         })
     }
 
-    fn read(&mut self) -> Session {
-        if self.dirty.swap(false, Ordering::AcqRel) {
+    fn read(&mut self, refresh: bool) -> Session {
+        if self.dirty.swap(false, Ordering::AcqRel) || refresh {
             self.state.track = self
                 .source
                 .TryGetMediaPropertiesAsync()

@@ -15,7 +15,7 @@ use windows_sys::{
         },
         UI::Input::KeyboardAndMouse::{
             MAPVK_VK_TO_VSC, MOD_CONTROL, MOD_SHIFT, MapVirtualKeyW, RegisterHotKey,
-            UnregisterHotKey, VK_ESCAPE, VK_F8,
+            UnregisterHotKey, VK_ESCAPE, VK_F6, VK_F8,
         },
         UI::WindowsAndMessaging::*,
     },
@@ -260,4 +260,34 @@ fn click_through_requires_recovery_and_releases_the_shortcut() {
         assert_ne!(reserve(), 0);
         assert_ne!(UnregisterHotKey(0, 42), 0);
     }
+}
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn keyboard_opens_and_dismisses_the_media_menu() {
+    let _desktop = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let (mut app, hwnd) = start_app();
+    wait_for("media initialization", || {
+        !title(hwnd).contains("Looking for media")
+    });
+    assert!(title(hwnd).contains("F6: media"));
+    // SAFETY: Query only the child thread into a correctly sized local buffer.
+    // All posted messages target the test window and contain scalar data.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let menu_open = || {
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..std::mem::zeroed()
+            };
+            GetGUIThreadInfo(thread, &mut info) != 0 && info.hwndMenuOwner == hwnd
+        };
+        press(hwnd, VK_F6);
+        wait_for("session menu", menu_open);
+        assert_ne!(PostMessageW(hwnd, WM_CANCELMODE, 0, 0), 0);
+        wait_for("menu dismissal", || !menu_open());
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
+    }
+    wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
 }

@@ -33,6 +33,10 @@ enum Action {
 }
 
 impl ClickThrough {
+    pub(super) fn interactive(&self) -> bool {
+        !self.active
+    }
+
     pub(super) fn title(&self) -> &'static str {
         if self.active {
             PASSIVE_TITLE

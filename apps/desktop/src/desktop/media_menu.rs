@@ -1,0 +1,111 @@
+use hibiki::media::{Selection, SessionId};
+use windows::{
+    Win32::{
+        Foundation::{HWND, POINT},
+        UI::WindowsAndMessaging::{
+            AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, HMENU, MF_CHECKED, MF_GRAYED,
+            MF_SEPARATOR, MF_STRING, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+            TrackPopupMenuEx,
+        },
+    },
+    core::{HSTRING, PCWSTR, Result},
+};
+use winit::{
+    raw_window_handle::{HasWindowHandle, RawWindowHandle},
+    window::Window,
+};
+
+pub(super) enum Choice {
+    Follow,
+    Pin(SessionId),
+    Refresh,
+}
+
+struct Menu(HMENU);
+
+impl Drop for Menu {
+    fn drop(&mut self) {
+        // SAFETY: This is an owned popup, never attached to a menu bar.
+        let _ = unsafe { DestroyMenu(self.0) };
+    }
+}
+
+fn label(text: &str) -> HSTRING {
+    // Ampersands are accelerators in native menus, including in song titles.
+    HSTRING::from(text.replace('&', "&&"))
+}
+
+pub(super) fn choose(
+    window: &Window,
+    media: &Selection,
+    at_cursor: bool,
+) -> Result<Option<Choice>> {
+    let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|h| h.as_raw()) else {
+        return Ok(None);
+    };
+    // SAFETY: The window outlives this synchronous menu. AppendMenuW copies
+    // the NUL-terminated labels, and no item uses owner-drawn data.
+    unsafe {
+        let menu = Menu(CreatePopupMenu()?);
+        let mut point = POINT::default();
+        if at_cursor {
+            GetCursorPos(&mut point)?;
+        } else if let Ok(origin) = window.inner_position() {
+            point.x = origin.x + 16;
+            point.y = origin.y + 16;
+        }
+        let mut choices = vec![Choice::Follow];
+        let checked = |id| {
+            if id == media.pinned() {
+                MF_CHECKED
+            } else {
+                MF_STRING
+            }
+        };
+        AppendMenuW(menu.0, checked(None), 1, &HSTRING::from("&Follow Windows"))?;
+        for (index, session) in media.sessions().iter().enumerate() {
+            choices.push(Choice::Pin(session.id));
+            let caption = format!("{}. {}", index + 1, session.label());
+            AppendMenuW(
+                menu.0,
+                checked(Some(session.id)),
+                choices.len(),
+                &label(&caption),
+            )?;
+        }
+        if media.sessions().is_empty() {
+            AppendMenuW(menu.0, MF_GRAYED, 0, &label(&media.caption()))?;
+        }
+        AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null())?;
+        choices.push(Choice::Refresh);
+        AppendMenuW(
+            menu.0,
+            MF_STRING,
+            choices.len(),
+            &HSTRING::from("&Refresh sessions"),
+        )?;
+        let command = TrackPopupMenuEx(
+            menu.0,
+            (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON).0,
+            point.x,
+            point.y,
+            HWND(handle.hwnd.get() as *mut _),
+            None,
+        )
+        .0 as usize;
+        Ok(command
+            .checked_sub(1)
+            .and_then(|i| choices.into_iter().nth(i)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ampersands_are_literal_in_menu_items() {
+        assert_eq!(
+            super::label("Rock & Roll").to_string_lossy(),
+            "Rock && Roll"
+        );
+    }
+}
