@@ -69,3 +69,21 @@ warm-up. It checked the native transparent style after each transition. Across
 100 cycles, handles started and ended at 350. Private bytes changed from
 116,297,728 to 116,510,720. The child stayed responsive and exited with code 0.
 The CPU and GPU readings are subject to the counter limits above.
+
+## Windows media observer
+
+Release build `42c525d` ran in a visible interactive window with media event
+subscriptions. The title reported a paused session at two spot checks. After
+a 30 s warm-up, PowerShell recorded three 60 s intervals.
+
+| Metric | First | Second | Third | Median |
+| --- | ---: | ---: | ---: | ---: |
+| Process CPU time added (ms) | 0 | 0 | 0 | 0 |
+| Private working set (MiB) | 72.20 | 72.17 | 72.17 | 72.17 |
+| Highest engine reading at sample time (%) | 0 | 0 | 0 | 0 |
+| Process handles | 382 | 380 | 380 | 380 |
+
+The process responded at each sample and closed with code 0. CPU deltas use
+`TotalProcessorTime` at counter resolution. GPU readings are point samples
+across 13 process engines. This measures idle observation only. Event bursts,
+provider churn and the single-display reference scenario still need profiling.

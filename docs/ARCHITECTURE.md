@@ -3,10 +3,15 @@
 Only apps/desktop exists today. Extract crates when a boundary has a second
 consumer or needs independent testing. See [ADR 1](decisions/0001-native.md).
 
-Windows adapters publish media events to a state reducer. The reducer exposes
-immutable snapshots to the player, lyrics and renderer. Keep platform handles
-out of shared models. Estimate position from a monotonic clock and reset on
-pause, seek or track change. Discard stale artwork by track generation.
+The [Windows media worker](../apps/desktop/src/desktop/windows_media.rs)
+owns the session manager, event tokens and metadata cache. Callbacks signal a
+bounded channel. The worker replaces one pending snapshot and wakes winit when
+the slot goes from empty to full. The [selection model](../apps/desktop/src/media.rs)
+chooses a session from owned data. The window updates its native title without
+requesting a GPU frame. See [ADR 3](decisions/0003-windows-media.md).
+
+Future timing consumers should estimate position from a monotonic clock and
+reset on pause, seek or track change. Discard stale artwork by track generation.
 
 The [Windows desktop handler](../apps/desktop/src/desktop.rs) creates one
 hidden window on resume and shows it once the DX12 device is ready. Version

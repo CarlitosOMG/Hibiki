@@ -67,3 +67,36 @@ error 1409 is expected. It then checks registration, Escape, F8, minimize,
 restore, exit and shortcut release. It posts `WM_HOTKEY` to the child thread
 to avoid injecting global keystrokes. Complete the physical shortcut and
 editor click checks above on an interactive desktop.
+
+### Media sessions
+
+The window suite opens the native session menu with F6 and cancels it. With
+a session available it also checks right-click, pinning and automatic selection.
+For an opt-in Windows provider test, run the following on an interactive desktop
+with access to system media sessions. The fixture publishes temporary track
+names and playback states from two hidden windows. It produces no audio and
+sends no commands to other players.
+
+~~~powershell
+cargo test --locked -p hibiki --bin hibiki observe_desktop_session_changes -- --ignored
+~~~
+
+Repeat both interactive commands with `--release` immediately after `test`.
+The provider test waits for Windows events covering discovery, pause,
+selection across a second session, playback resumption, a metadata-only change
+and removal. Run the following manual check with two different players too.
+
+1. Run `cargo run --locked -p hibiki`. With no providers, expect **No media
+   sessions**. With access denied, expect **Windows media unavailable**.
+   Verify that resizing and closing still work.
+2. Start playback in a participating app. Check title, artist (if supplied)
+   and playback state in the title bar. Press F6, choose the session with the
+   arrow keys and Enter, and check for **Pinned**.
+3. Pause in that player. Start a second player and verify the original
+   session stays selected. Resume the first player and change tracks.
+4. Right-click the client area and select the other session. Close its
+   provider, then check that the pin clears after Windows removes the session.
+   Try **Follow Windows** and **Refresh sessions**. A provider may keep a
+   paused or closed tab in the catalog until its process exits.
+5. Verify F8 and recovery during playback. Restore input before opening the
+   session menu. Confirm that opening or dismissing it leaves playback alone.
