@@ -1,4 +1,4 @@
-# 0.1.0 — Transparent window in progress
+# 0.1.0 — Click-through implemented locally
 
 Phase 0 is complete. [PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1)
 established the workspace. The owner confirmed the [license](../LICENSE) and
@@ -17,8 +17,14 @@ test before and after resize and minimize/restore. [Idle measurements](PERFORMAN
 cover the release build. A separate test copy recovered from simulated
 acquisition timeouts, surface loss and outdated configuration.
 
-## Next
+## Click-through and recovery
 
-Implement desktop click-through with a reliable way to regain input before
-closing the [0.1 milestone](ROADMAP.md). Test additional DPI settings and
-graphics drivers. Full device loss remains unverified.
+Press F8 with Hibiki focused to pass clicks through the window. Ctrl+Shift+F8
+restores input globally. Alt+Tab back to Hibiki and press Escape as a fallback.
+If Windows refuses the shortcut, the window stays interactive.
+
+Debug and release tests verified the target behind the window, local recovery,
+shortcut conflicts and release, and the recovery message while minimized.
+Next, [verify the physical shortcut and mouse](DEVELOPMENT.md) before closing
+the [0.1 milestone](ROADMAP.md). Additional DPI settings, graphics drivers
+and full device loss remain unverified.

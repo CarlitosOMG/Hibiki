@@ -29,3 +29,14 @@ Theme files select built-in effects and validated parameters. Keep parsing,
 timing and text layout separate. Cache glyphs and textures with explicit
 budgets. Use bounded queues for worker updates and keep only the newest
 visual snapshot. Preserve control events in order.
+
+## Window input
+
+The [Windows input adapter](../apps/desktop/src/desktop/input.rs) keeps mouse
+hit testing separate from DirectComposition opacity. It reserves Ctrl+Shift+F8
+on the event-loop thread before disabling hit testing. A conflict leaves the
+window interactive. winit's message hook recognizes the thread's `WM_HOTKEY`
+and defers restoration to `about_to_wait`. The event loop sleeps between events
+without polling the keyboard. Recovery restores a minimized window before
+changing its styles and releases the shortcut after mouse input is back.
+Dropping the adapter also releases the registration on the same thread.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional click-through with F8, a temporary global recovery shortcut
+  (Ctrl+Shift+F8) and an Escape fallback when focused.
 - Added a transparent wgpu client area on Windows. Frames are presented on
   demand, including after resizing and restoring the window.
 - Added a resizable native window on Windows. Use `--version` or `-V` to
