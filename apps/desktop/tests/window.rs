@@ -2,6 +2,7 @@
 
 use std::{
     process::{Child, Command},
+    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -12,10 +13,17 @@ use windows_sys::{
         Graphics::Gdi::{
             BLACKNESS, ClientToScreen, GetDC, GetPixel, PatBlt, ReleaseDC, UpdateWindow, WHITENESS,
         },
+        UI::Input::KeyboardAndMouse::{
+            MAPVK_VK_TO_VSC, MOD_CONTROL, MOD_SHIFT, MapVirtualKeyW, RegisterHotKey,
+            UnregisterHotKey, VK_ESCAPE, VK_F8,
+        },
         UI::WindowsAndMessaging::*,
     },
     w,
 };
+
+// The tests share one desktop and must not cover each other's test pixels.
+static DESKTOP: Mutex<()> = Mutex::new(());
 
 struct TestProcess(Child);
 
@@ -57,6 +65,13 @@ fn find_window(pid: u32) -> Option<HWND> {
     }
 }
 
+fn start_app() -> (TestProcess, HWND) {
+    let app = TestProcess(Command::new(env!("CARGO_BIN_EXE_hibiki")).spawn().unwrap());
+    wait_for("window creation", || find_window(app.0.id()).is_some());
+    let hwnd = find_window(app.0.id()).unwrap();
+    (app, hwnd)
+}
+
 fn dimensions(hwnd: HWND) -> (i32, i32) {
     let mut rect = RECT {
         left: 0,
@@ -69,17 +84,20 @@ fn dimensions(hwnd: HWND) -> (i32, i32) {
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
-// Change a small test-owned backdrop without invalidating Hibiki. An opaque
-// swap chain (including a black one) cannot pass both color checks.
-fn check_transparency(hwnd: HWND) {
+// Verify the native hit target and visible colors independently. Changing the
+// test-owned backdrop must not require a redraw from Hibiki.
+fn check_client(hwnd: HWND, pass_through: bool) {
     let mut point = POINT { x: 80, y: 80 };
-    // SAFETY: point is writable. The built-in STATIC class takes no creation
+    // WindowFromPoint skips STATIC controls. Use a button as a real hit target.
+    // SAFETY: point is writable. The built-in BUTTON class takes no creation
     // data. We own the popup and release both DCs on the creating thread.
     unsafe {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+        assert_ne!(SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags), 0);
         assert_ne!(ClientToScreen(hwnd, &mut point), 0);
         let backdrop = CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            w!("STATIC"),
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            w!("BUTTON"),
             std::ptr::null(),
             WS_POPUP,
             point.x - 16,
@@ -93,18 +111,12 @@ fn check_transparency(hwnd: HWND) {
         );
         assert_ne!(backdrop, 0);
         assert_ne!(
-            SetWindowPos(
-                backdrop,
-                hwnd,
-                0,
-                0,
-                0,
-                0,
-                SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-            ),
+            SetWindowPos(backdrop, hwnd, 0, 0, 0, 0, SWP_SHOWWINDOW | flags),
             0
         );
         UpdateWindow(backdrop);
+        let target = if pass_through { backdrop } else { hwnd };
+        wait_for("mouse target", || WindowFromPoint(point) == target);
         let paint = GetDC(backdrop);
         let screen = GetDC(0);
         assert_ne!(paint, 0);
@@ -118,17 +130,16 @@ fn check_transparency(hwnd: HWND) {
         ReleaseDC(0, screen);
         ReleaseDC(backdrop, paint);
         DestroyWindow(backdrop);
+        assert_ne!(SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, flags), 0);
     }
 }
 
 #[test]
 #[ignore = "requires an interactive Windows desktop"]
 fn resize_minimize_restore_and_close() {
-    let mut app = TestProcess(Command::new(env!("CARGO_BIN_EXE_hibiki")).spawn().unwrap());
-    let pid = app.0.id();
-    wait_for("window creation", || find_window(pid).is_some());
-    let hwnd = find_window(pid).unwrap();
-    check_transparency(hwnd);
+    let _desktop = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let (mut app, hwnd) = start_app();
+    check_client(hwnd, false);
 
     // SAFETY: The handle belongs to the test child. These calls pass only
     // scalar arguments, and Windows rejects invalidated window handles.
@@ -154,7 +165,7 @@ fn resize_minimize_restore_and_close() {
             0
         );
         wait_for("resize", || dimensions(hwnd) == resized);
-        check_transparency(hwnd);
+        check_client(hwnd, false);
         assert_ne!(ShowWindowAsync(hwnd, SW_MINIMIZE), 0);
         wait_for("minimize", || IsIconic(hwnd) != 0);
         assert_ne!(ShowWindowAsync(hwnd, SW_RESTORE), 0);
@@ -162,10 +173,84 @@ fn resize_minimize_restore_and_close() {
             assert!(app.0.try_wait().unwrap().is_none(), "Unexpected child exit");
             IsIconic(hwnd) == 0 && dimensions(hwnd) == resized
         });
-        check_transparency(hwnd);
+        check_client(hwnd, false);
         assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
     }
 
     wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
+}
+
+fn press(hwnd: HWND, key: u16) {
+    // SAFETY: Post only to our child, using scalar Win32 key parameters.
+    unsafe {
+        let scan = MapVirtualKeyW(key.into(), MAPVK_VK_TO_VSC) as isize;
+        assert_ne!(
+            PostMessageW(hwnd, WM_KEYDOWN, key.into(), 1 | scan << 16),
+            0
+        );
+        assert_ne!(
+            PostMessageW(hwnd, WM_KEYUP, key.into(), 1 | scan << 16 | 3 << 30),
+            0
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive desktop and a free Ctrl+Shift+F8"]
+fn click_through_requires_recovery_and_releases_the_shortcut() {
+    let _desktop = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let (mut app, hwnd) = start_app();
+
+    const CHORD: u32 = MOD_CONTROL | MOD_SHIFT;
+    // SAFETY: The null HWND registers on this thread. All messages target only
+    // our child or its thread and carry scalar values, never borrowed pointers.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let passive = || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0;
+        let reserve = || RegisterHotKey(0, 42, CHORD, VK_F8.into());
+        assert_ne!(reserve(), 0, "Free Ctrl+Shift+F8 before running this test");
+        press(hwnd, VK_F8);
+        wait_for("shortcut conflict", || {
+            FindWindowW(
+                std::ptr::null(),
+                w!("Hibiki — Click-through off: Ctrl+Shift+F8 unavailable"),
+            ) == hwnd
+        });
+        assert!(!passive());
+        assert_ne!(UnregisterHotKey(0, 42), 0);
+
+        press(hwnd, VK_F8);
+        wait_for("click-through", passive);
+        assert_eq!(reserve(), 0, "The recovery shortcut must be registered");
+        check_client(hwnd, true);
+        press(hwnd, VK_ESCAPE);
+        wait_for("local recovery", || !passive());
+        check_client(hwnd, false);
+
+        press(hwnd, VK_F8);
+        wait_for("local toggle on", passive);
+        press(hwnd, VK_F8);
+        wait_for("local toggle off", || !passive());
+
+        press(hwnd, VK_F8);
+        wait_for("second activation", passive);
+        assert_ne!(ShowWindowAsync(hwnd, SW_MINIMIZE), 0);
+        wait_for("minimize", || IsIconic(hwnd) != 0);
+        // Exercise the thread message path without injecting global keystrokes.
+        let chord = (u32::from(VK_F8) << 16 | CHORD) as isize;
+        assert_ne!(PostThreadMessageW(thread, WM_HOTKEY, 1, chord), 0);
+        wait_for("background recovery", || IsIconic(hwnd) == 0 && !passive());
+        assert_ne!(reserve(), 0);
+        assert_ne!(UnregisterHotKey(0, 42), 0);
+        check_client(hwnd, false);
+
+        press(hwnd, VK_F8);
+        wait_for("last activation", passive);
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
+        wait_for("clean close", || app.0.try_wait().unwrap().is_some());
+        assert!(app.0.wait().unwrap().success());
+        assert_ne!(reserve(), 0);
+        assert_ne!(UnregisterHotKey(0, 42), 0);
+    }
 }
