@@ -46,12 +46,18 @@ fn wait_for(description: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
+fn title(hwnd: HWND) -> String {
+    let mut buffer = [0; 1024];
+    // SAFETY: The buffer holds the requested number of UTF-16 code units.
+    let count = unsafe { GetWindowTextW(hwnd, buffer.as_mut_ptr(), buffer.len() as i32) };
+    String::from_utf16_lossy(&buffer[..count as usize])
+}
+
 fn find_window(pid: u32) -> Option<HWND> {
     let mut hwnd = 0;
     loop {
-        // SAFETY: The title is null-terminated. The OS validates the previous handle.
-        hwnd =
-            unsafe { FindWindowExW(0, hwnd, std::ptr::null(), w!("Hibiki — F8: click-through")) };
+        // SAFETY: Null filters allow the media title to change during enumeration.
+        hwnd = unsafe { FindWindowExW(0, hwnd, std::ptr::null(), std::ptr::null()) };
         if hwnd == 0 {
             return None;
         }
@@ -59,7 +65,11 @@ fn find_window(pid: u32) -> Option<HWND> {
         // SAFETY: The output pointer is writable for the duration of the call.
         let thread = unsafe { GetWindowThreadProcessId(hwnd, &mut owner) };
         // SAFETY: IsWindowVisible accepts a window handle and takes no pointers.
-        if thread != 0 && owner == pid && unsafe { IsWindowVisible(hwnd) } != 0 {
+        if thread != 0
+            && owner == pid
+            && unsafe { IsWindowVisible(hwnd) } != 0
+            && title(hwnd).starts_with("Hibiki — F8: click-through")
+        {
             return Some(hwnd);
         }
     }
@@ -212,10 +222,7 @@ fn click_through_requires_recovery_and_releases_the_shortcut() {
         assert_ne!(reserve(), 0, "Free Ctrl+Shift+F8 before running this test");
         press(hwnd, VK_F8);
         wait_for("shortcut conflict", || {
-            FindWindowW(
-                std::ptr::null(),
-                w!("Hibiki — Click-through off: Ctrl+Shift+F8 unavailable"),
-            ) == hwnd
+            title(hwnd).starts_with("Hibiki — Click-through off: Ctrl+Shift+F8 unavailable")
         });
         assert!(!passive());
         assert_ne!(UnregisterHotKey(0, 42), 0);

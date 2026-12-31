@@ -407,6 +407,7 @@ version = "0.1.0-dev.1"
 dependencies = [
  "pollster",
  "wgpu",
+ "windows",
  "windows-sys 0.52.0",
  "winit",
 ]

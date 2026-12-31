@@ -1,0 +1,282 @@
+//! All GSMTC calls and subscriptions belong to one Windows worker.
+
+use std::{
+    sync::{
+        Arc, Mutex, Weak,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{Receiver, SyncSender, sync_channel},
+    },
+    thread,
+};
+
+use hibiki::media::{Playback, Session, SessionId, Snapshot, Track};
+use windows::{
+    Foundation::TypedEventHandler,
+    Media::Control::{
+        GlobalSystemMediaTransportControlsSession as Source,
+        GlobalSystemMediaTransportControlsSessionManager as Manager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    },
+    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
+    core::{HSTRING, Result},
+};
+use winit::event_loop::EventLoopProxy;
+
+#[cfg(test)]
+mod tests;
+
+type Wake = Weak<SyncSender<()>>;
+
+pub(super) struct Monitor {
+    _wake: Arc<SyncSender<()>>,
+    latest: Arc<Mutex<Option<Snapshot>>>,
+}
+
+impl Monitor {
+    pub fn start(proxy: EventLoopProxy<()>) -> std::io::Result<Self> {
+        let (tx, rx) = sync_channel(1);
+        let wake = Arc::new(tx);
+        let sender = Arc::downgrade(&wake);
+        let latest = Arc::new(Mutex::new(None));
+        let output = latest.clone();
+        thread::Builder::new()
+            .name("windows-media".into())
+            .spawn(move || {
+                let publish = |snapshot| {
+                    let notify = output.lock().unwrap().replace(snapshot).is_none();
+                    if notify {
+                        let _ = proxy.send_event(());
+                    }
+                };
+                observe(sender, rx, publish);
+            })?;
+        Ok(Self {
+            _wake: wake,
+            latest,
+        })
+    }
+
+    pub fn take(&self) -> Option<Snapshot> {
+        self.latest.lock().unwrap().take()
+    }
+}
+
+// Event handlers hold only a weak sender. Dropping the UI's last strong
+// reference disconnects the worker even when every session is idle.
+fn notify(wake: &Wake) {
+    if let Some(signal) = wake.upgrade() {
+        let _ = signal.try_send(());
+    }
+}
+
+#[derive(Default)]
+struct Subscriptions(Vec<Box<dyn FnOnce()>>);
+
+impl Drop for Subscriptions {
+    fn drop(&mut self) {
+        for revoke in self.0.drain(..) {
+            revoke();
+        }
+    }
+}
+
+fn observe(wake: Wake, rx: Receiver<()>, publish: impl Fn(Snapshot)) {
+    let mut next_id = 0;
+    loop {
+        // SAFETY: This dedicated thread owns the apartment. Release the manager
+        // and all subscriptions before balancing successful initialization.
+        let result = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.and_then(|()| {
+            let result = watch_sessions(&wake, &rx, &publish, &mut next_id);
+            // SAFETY: watch_sessions has released all thread-owned WinRT handles.
+            unsafe { RoUninitialize() };
+            result
+        });
+        if result.is_ok() {
+            break;
+        }
+        publish(Snapshot::Unavailable);
+        if rx.recv().is_err() {
+            break;
+        }
+    }
+}
+
+fn watch_sessions(
+    wake: &Wake,
+    rx: &Receiver<()>,
+    publish: &impl Fn(Snapshot),
+    next_id: &mut u64,
+) -> Result<()> {
+    let manager = Manager::RequestAsync()?.join()?;
+    let mut events = Subscriptions::default();
+    let tx = wake.clone();
+    let token = manager.SessionsChanged(&TypedEventHandler::new(move |_, _| {
+        notify(&tx);
+        Ok(())
+    }))?;
+    let owner = manager.clone();
+    events.0.push(Box::new(move || {
+        let _ = owner.RemoveSessionsChanged(token);
+    }));
+    let tx = wake.clone();
+    let token = manager.CurrentSessionChanged(&TypedEventHandler::new(move |_, _| {
+        notify(&tx);
+        Ok(())
+    }))?;
+    let owner = manager.clone();
+    events.0.push(Box::new(move || {
+        let _ = owner.RemoveCurrentSessionChanged(token);
+    }));
+
+    let mut tracked = Vec::<Watch>::new();
+    loop {
+        if wake.strong_count() == 0 {
+            break;
+        }
+        let list = manager.GetSessions()?;
+        let mut next = Vec::new();
+        let first_new_id = *next_id;
+        for index in 0..list.Size()? {
+            let source = list.GetAt(index)?;
+            if let Some(old) = tracked.iter().position(|s| s.source == source) {
+                next.push(tracked.swap_remove(old));
+            } else {
+                *next_id += 1;
+                let Ok(watch) = Watch::new(source, SessionId(*next_id), wake) else {
+                    continue;
+                };
+                next.push(watch);
+            }
+        }
+        let mut sessions: Vec<_> = next.iter_mut().map(|w| w.read()).collect();
+
+        for index in 0..next.len() {
+            let session = &sessions[index];
+            if session.id.0 > first_new_id
+                && let Some(id) = unique_match(session, &sessions, tracked.iter().map(|w| &w.state))
+            {
+                next[index].state.id = id;
+                sessions[index].id = id;
+            }
+        }
+        tracked = next;
+        let current = manager.GetCurrentSession().ok().and_then(|source| {
+            tracked
+                .iter()
+                .find(|w| w.source == source)
+                .map(|w| w.state.id)
+        });
+        publish(Snapshot::Ready { sessions, current });
+        if rx.recv().is_err() {
+            break;
+        }
+    }
+    Ok(())
+}
+
+// Windows can recreate all wrappers on a catalog change. Only transfer a
+// missing handle's selection when the app and nonempty metadata identify it.
+fn unique_match<'a>(
+    session: &Session,
+    new: &[Session],
+    old: impl Iterator<Item = &'a Session>,
+) -> Option<SessionId> {
+    if session.source.is_empty() || session.track.title.is_empty() {
+        return None;
+    }
+    if new
+        .iter()
+        .any(|s| s.id != session.id && s.source == session.source && s.track == session.track)
+    {
+        return None;
+    }
+    let mut matches = old.filter(|s| s.source == session.source && s.track == session.track);
+    let id = matches.next()?.id;
+    matches.next().is_none().then_some(id)
+}
+
+struct Watch {
+    state: Session,
+    source: Source,
+    dirty: Arc<AtomicBool>,
+    _events: Subscriptions,
+}
+
+impl Watch {
+    fn new(source: Source, id: SessionId, wake: &Wake) -> Result<Self> {
+        let mut events = Subscriptions::default();
+        let dirty = Arc::new(AtomicBool::new(true));
+        let changed = dirty.clone();
+        let tx = wake.clone();
+        let token = source.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            changed.store(true, Ordering::Release);
+            notify(&tx);
+            Ok(())
+        }))?;
+        let owner = source.clone();
+        events.0.push(Box::new(move || {
+            let _ = owner.RemoveMediaPropertiesChanged(token);
+        }));
+        let tx = wake.clone();
+        let token = source.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+            notify(&tx);
+            Ok(())
+        }))?;
+        let owner = source.clone();
+        events.0.push(Box::new(move || {
+            let _ = owner.RemovePlaybackInfoChanged(token);
+        }));
+        Ok(Self {
+            state: Session {
+                id,
+                source: text(source.SourceAppUserModelId()),
+                track: Track::default(),
+                playback: Playback::Unknown,
+            },
+            source,
+            dirty,
+            _events: events,
+        })
+    }
+
+    fn read(&mut self) -> Session {
+        if self.dirty.swap(false, Ordering::AcqRel) {
+            self.state.track = self
+                .source
+                .TryGetMediaPropertiesAsync()
+                .and_then(|op| op.join())
+                .map(|p| Track {
+                    title: text(p.Title()),
+                    artist: text(p.Artist()),
+                })
+                .unwrap_or_default();
+        }
+        self.state.playback = match self
+            .source
+            .GetPlaybackInfo()
+            .and_then(|p| p.PlaybackStatus())
+        {
+            Ok(Status::Playing) => Playback::Playing,
+            Ok(Status::Paused) => Playback::Paused,
+            Ok(Status::Stopped) => Playback::Stopped,
+            Ok(Status::Changing) => Playback::Changing,
+            Ok(Status::Opened) => Playback::Opened,
+            _ => Playback::Unknown,
+        };
+        self.state.clone()
+    }
+}
+
+fn text(field: Result<HSTRING>) -> String {
+    // Media providers can supply arbitrary strings, including embedded NULs.
+    field
+        .unwrap_or_default()
+        .to_string_lossy()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(char::is_control, "")
+        .chars()
+        .take(128)
+        .collect()
+}
