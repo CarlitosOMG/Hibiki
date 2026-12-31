@@ -109,7 +109,10 @@ fn observe_desktop_session_changes() -> Result<()> {
 
 fn exercise() -> Result<()> {
     let (tx, rx) = sync_channel(1);
-    let owner = Arc::new(tx);
+    let owner = Arc::new(Signal {
+        tx,
+        refresh: AtomicBool::new(false),
+    });
     let weak = Arc::downgrade(&owner);
     let (updates, output) = mpsc::channel();
     let worker = thread::spawn(move || {
@@ -182,6 +185,10 @@ fn exercise() -> Result<()> {
             && state.selected().is_some_and(|s| {
                 s.track.title == "Hibiki track B" && s.playback == Playback::Playing
             })
+    });
+    change(&player, "Hibiki track C", MediaPlaybackStatus::Playing)?;
+    wait("metadata without a playback transition", &|state| {
+        state.pinned().is_some() && state.caption().contains("Hibiki track C")
     });
     player.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
     player.SetIsEnabled(false)?;

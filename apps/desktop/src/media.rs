@@ -118,9 +118,16 @@ impl Selection {
         match &self.snapshot {
             Snapshot::Loading => "Looking for media…".into(),
             Snapshot::Unavailable => "Windows media unavailable".into(),
-            Snapshot::Ready { .. } => self
-                .selected()
-                .map_or_else(|| "No media sessions".into(), |session| session.label()),
+            Snapshot::Ready { .. } => self.selected().map_or_else(
+                || "No media sessions".into(),
+                |session| {
+                    if self.pinned.is_some() {
+                        format!("Pinned · {}", session.label())
+                    } else {
+                        session.label()
+                    }
+                },
+            ),
         }
     }
 }
@@ -156,7 +163,7 @@ mod tests {
             sessions: vec![session(2, "Third", Playback::Paused), a()],
             current: Some(SessionId(1)),
         });
-        assert_eq!(model.caption(), "Paused · Third · Same browser");
+        assert_eq!(model.caption(), "Pinned · Paused · Third · Same browser");
         model.pin(None);
         assert!(model.caption().contains("First"));
     }
