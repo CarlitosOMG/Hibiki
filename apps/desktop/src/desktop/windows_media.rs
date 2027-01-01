@@ -9,7 +9,7 @@ use std::{
     thread,
 };
 
-use hibiki::media::{Control, Playback, Session, SessionId, Snapshot, Track};
+use hibiki::media::{Control, InstanceId, Playback, Session, SessionId, Snapshot, Track};
 use windows::{
     Foundation::TypedEventHandler,
     Media::Control::{
@@ -242,6 +242,7 @@ impl Watch {
         Ok(Self {
             state: Session {
                 id,
+                instance: InstanceId(id.0),
                 source: text(source.SourceAppUserModelId()),
                 track: Track::default(),
                 playback: Playback::Unknown,
