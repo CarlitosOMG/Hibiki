@@ -1,17 +1,23 @@
-use super::Position;
+use super::{super::player::Card, Position};
+use hibiki::player::Hit;
 use std::io;
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect, ScreenToClient,
+    },
     UI::{
+        HiDpi::GetDpiForWindow,
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
         WindowsAndMessaging::{
-            GetWindowRect, IsIconic, IsZoomed, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
-            SetWindowPos, WM_DISPLAYCHANGE, WM_EXITSIZEMOVE, WM_NCDESTROY, WM_SETTINGCHANGE,
+            GetClientRect, GetWindowRect, HTCAPTION, HTCLIENT, IsIconic, IsZoomed, SWP_NOACTIVATE,
+            SWP_NOOWNERZORDER, SWP_NOZORDER, SetWindowPos, WM_DISPLAYCHANGE, WM_EXITSIZEMOVE,
+            WM_NCDESTROY, WM_NCHITTEST, WM_SETTINGCHANGE,
         },
     },
 };
 use winit::{
+    dpi::{PhysicalPosition, PhysicalSize},
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
     window::Window,
 };
@@ -42,6 +48,28 @@ pub(super) fn recover(window: &Window) {
     }
 }
 
+fn drag_surface(hwnd: HWND, lp: LPARAM) -> bool {
+    // WM_NCHITTEST packs two signed screen coordinates, including left and
+    // upper displays. Convert to physical client pixels before hit testing.
+    let mut point = POINT {
+        x: lp as i16 as i32,
+        y: (lp >> 16) as i16 as i32,
+    };
+    // SAFETY: This callback runs on the window thread. Both out parameters
+    // are writable and the UI thread uses per-monitor DPI awareness.
+    unsafe {
+        let mut rect: RECT = std::mem::zeroed();
+        if ScreenToClient(hwnd, &mut point) == 0 || GetClientRect(hwnd, &mut rect) == 0 {
+            return false;
+        }
+        let size = PhysicalSize::new(rect.right as u32, rect.bottom as u32);
+        let scale = f64::from(GetDpiForWindow(hwnd)) / 96.0;
+        Card::layout(size, scale)
+            .and_then(|card| card.hit(PhysicalPosition::new(point.x as f64, point.y as f64)))
+            == Some(Hit::Drag)
+    }
+}
+
 unsafe extern "system" fn display_proc(
     hwnd: HWND,
     msg: u32,
@@ -57,6 +85,11 @@ unsafe extern "system" fn display_proc(
             RemoveWindowSubclass(hwnd, Some(display_proc), id);
         }
         let result = DefSubclassProc(hwnd, msg, wp, lp);
+        // Preserve the native resize frame, caption buttons and click-through.
+        // Windows owns capture, snap, cancellation and cross-monitor dragging.
+        if msg == WM_NCHITTEST && result == HTCLIENT as isize && drag_surface(hwnd, lp) {
+            return HTCAPTION as isize;
+        }
         if matches!(msg, WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_EXITSIZEMOVE) {
             fit(hwnd, None);
         }
