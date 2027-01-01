@@ -82,9 +82,10 @@ cargo test --locked -p hibiki --bin hibiki observe_desktop_session_changes -- --
 ~~~
 
 Repeat both interactive commands with `--release` immediately after `test`.
-The provider test waits for Windows events covering discovery, pause,
-selection across a second session, playback resumption, a metadata-only change
-and removal. Run the following manual check with two different players too.
+The provider test switches Next on and off without changing tracks. It also
+checks that a second session can report a different set of controls. Windows
+events cover discovery, pause, selection across a second session, playback
+resumption, a metadata-only change and removal.
 
 1. Run `cargo run --locked -p hibiki`. With no providers, expect **No media
    sessions**. With access denied, expect **Windows media unavailable**.
@@ -100,3 +101,25 @@ and removal. Run the following manual check with two different players too.
    paused or closed tab in the catalog until its process exits.
 5. Verify F8 and recovery during playback. Restore input before opening the
    session menu. Confirm that opening or dismissing it leaves playback alone.
+
+### Two-player capability check
+
+Use silent local files with distinct names. Open one file in the Windows
+Media Player app and a two-item queue in an independent player. For the local test the
+second player was a separate WinRT `MediaPlayer` with a `MediaPlaybackList`.
+Set the display title of each queue item to its file stem.
+
+1. Start both players. Open F6 and compare each gray summary with the session's
+   Windows playback controls. Pin the first player, then the playlist.
+2. Pause the playlist in its own player. Reopen F6. Check for **Play** in
+   place of **Pause** and keep **Toggle play/pause** separate.
+3. Advance to the last entry while paused. Check that the pinned title changes
+   and compare **Next** and **Previous** with the new queue position.
+4. Resume the playlist. Pin the single file and pause the playlist. Expect the
+   single file to stay pinned and playing. Choose **Follow Windows** to clear
+   the pin. Close the test players and remove the temporary files.
+
+The observed single-file session offered neither Next nor Previous. The queue
+offered Next at the start and Previous at the end. Providers can differ when
+repeat or shuffle is enabled. Treat an empty set (**No controls enabled**) and
+a failed read (**Controls unavailable**) as distinct states.
