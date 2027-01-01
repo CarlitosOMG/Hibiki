@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Suspend media updates on Windows desktop lock, discard queued commands and
+  reload session metadata and controls on unlock.
 - Added session-specific playback and navigation to F6. Unsupported controls
   are disabled. A stale request never falls back to a different player.
 - Listed the controls currently enabled in each player under its session

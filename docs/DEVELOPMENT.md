@@ -147,3 +147,45 @@ the explicit stale-menu cases. Check both players after every action.
 Run the workspace tests for deterministic permutations of the same live
 sessions, identical metadata on different instances, missing permissions,
 revoked support and refusal without retry.
+
+### Third-party media with restricted controls
+
+1. Use Chrome's built-in file player in a temporary profile with a local
+   silent PCM WAV. Start it in its own window. Leave personal sessions alone.
+2. Match the test file and app in F6, pin it and reopen the menu. Compare
+   each of the ten selectable rows with the corresponding flag from the
+   session's Windows playback info. Next and Previous should be gray for
+   this single-file provider.
+3. Pause from F6, check the title and reopen the menu. Verify Play becomes
+   available, Pause becomes unavailable and the separate toggle follows its
+   own flag. Use Play and verify that the pinned session resumes.
+4. Close the test browser and remove the temporary profile and silent file.
+   Different providers and queues may advertise different controls.
+
+The local Chrome check used version 159.0.8154.113. In debug and release, all
+ten transport rows agreed with Windows during playback and pause. The file
+offered Pause, Toggle play/pause, Stop and Seek while playing. Seek remains
+informational in Hibiki. Pausing enabled Play and disabled Pause.
+
+### Desktop lock and unlock
+
+The ignored window test `desktop_notifications_suspend_and_refresh_the_media_catalog`
+posts two pairs of synthetic `WM_WTSSESSION_CHANGE` messages to the child
+window only. It checks the suspended title, return of the catalog and normal
+exit. This path is independent of OS authentication.
+
+To check the refresh with a live provider, start the local file above and
+pin it. Send the lock notification with F6 open. Wait for **Media suspended**,
+pause the file in the player and confirm that the title stays suspended.
+Send the unlock notification. Expect the paused pin, Play enabled and Pause
+disabled. Resume the test file from F6. Repeat the cycle, this time closing
+the player during suspension. Expect a fresh catalog with the old pin gone.
+
+For the physical check, use an interactive Windows session where the operator
+can sign back in. Start Hibiki and pin a local test player. Press Win+L, wait
+at least five seconds and unlock in Windows. The same process should show
+the current player state without manual refresh. Reopen F6 and compare the
+enabled actions with Windows. Exercise an enabled command on the test player.
+If the provider was replaced, reselect it first. Also test a player that
+exits during the lock interval. Check for a cleared pin and stale metadata
+removal when the refreshed catalog arrives.
