@@ -518,3 +518,74 @@ fn placement_survives_restart_and_recovers_on_display_change() {
     std::fs::remove_dir(dir).unwrap();
     std::fs::remove_dir(root).unwrap();
 }
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn player_menu_stays_interactive_beside_the_native_drag_handle() {
+    let _guard = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let (mut app, hwnd) = start_app();
+    // SAFETY: All messages use the child's own HWND, scalar coordinates
+    // and button state. No global pointer or keyboard events are injected.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let info = || {
+            let mut gui: GUITHREADINFO = std::mem::zeroed();
+            gui.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+            assert_ne!(GetGUIThreadInfo(thread, &mut gui), 0);
+            gui
+        };
+        let mut client: RECT = std::mem::zeroed();
+        assert_ne!(GetClientRect(hwnd, &mut client), 0);
+        // Default width is 800 logical pixels. The dots and grip are
+        // respectively 200 pixels right and 186 pixels left of the center.
+        let point = |dx| {
+            let x = (400 + dx) * client.right / 800;
+            let y = 66 * client.right / 800;
+            ((y << 16) | x) as isize
+        };
+        let down = |pos| {
+            assert_ne!(PostMessageW(hwnd, WM_MOUSEMOVE, 0, pos), 0);
+            assert_ne!(PostMessageW(hwnd, WM_LBUTTONDOWN, 1, pos), 0);
+        };
+        let grip = point(-186);
+        let sample = POINT {
+            x: grip as i16 as i32,
+            y: (grip >> 16) as i16 as i32,
+        };
+        with_backdrop(hwnd, sample, false, |paint, screen, spot| {
+            for brush in [BLACKNESS, WHITENESS] {
+                assert_ne!(PatBlt(paint, 0, 0, 32, 32, brush), 0);
+                wait_for("opaque player grip", || {
+                    let rgb = GetPixel(screen, spot.x, spot.y);
+                    let green = (rgb >> 8) & 255;
+                    green > 150 && green > (rgb & 255) + 40
+                });
+            }
+        });
+        let menu = point(200);
+        down(menu);
+        assert_ne!(PostMessageW(hwnd, WM_LBUTTONUP, 0, menu), 0);
+        wait_for("player menu", || info().hwndMenuOwner == hwnd);
+        assert_ne!(PostMessageW(hwnd, WM_CANCELMODE, 0, 0), 0);
+        wait_for("dismiss player menu", || info().hwndMenuOwner == 0);
+        let hit = |offset| {
+            let position = point(offset);
+            let mut screen = POINT {
+                x: position as i16 as i32,
+                y: (position >> 16) as i16 as i32,
+            };
+            assert_ne!(ClientToScreen(hwnd, &mut screen), 0);
+            let packed = ((screen.y as u16 as u32) << 16) | screen.x as u16 as u32;
+            SendMessageW(hwnd, WM_NCHITTEST, 0, packed as isize)
+        };
+        assert_eq!(hit(-186), HTCAPTION as isize);
+        assert_eq!(hit(0), HTCAPTION as isize);
+        for button in [68, 114, 160, 200] {
+            assert_eq!(hit(button), HTCLIENT as isize);
+        }
+        assert_eq!(hit(-300), HTCLIENT as isize);
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
+    }
+    wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}
