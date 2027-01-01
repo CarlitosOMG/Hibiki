@@ -119,6 +119,7 @@ impl Session {
 pub enum Snapshot {
     #[default]
     Loading,
+    Locked,
     Unavailable,
     Ready {
         sessions: Vec<Session>,
@@ -135,6 +136,11 @@ pub struct Selection {
 impl Selection {
     pub fn update(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
+        // Keep only the pin while the desktop is locked. The first fresh
+        // catalog will validate it or clear it if the session disappeared.
+        if matches!(self.snapshot, Snapshot::Locked) {
+            return;
+        }
         if let Some((id, _)) = self.pinned
             && !self.sessions().iter().any(|s| s.id == id)
         {
@@ -196,6 +202,7 @@ impl Selection {
 
     pub fn caption(&self) -> String {
         match &self.snapshot {
+            Snapshot::Locked => "Media suspended".into(),
             Snapshot::Loading => "Looking for media…".into(),
             Snapshot::Unavailable => "Windows media unavailable".into(),
             Snapshot::Ready { .. } => self.selected().map_or_else(
@@ -250,6 +257,31 @@ mod tests {
         assert_eq!(model.caption(), "Pinned · Paused · Third · Same browser");
         model.pin(None);
         assert!(model.caption().contains("First"));
+    }
+
+    #[test]
+    fn locking_hides_metadata_and_revalidates_the_pin_on_return() {
+        let mut player = session(1, "First", Playback::Playing);
+        player.controls = Some(vec![Control::Pause]);
+        let mut media = Selection::default();
+        let ready = |s| Snapshot::Ready {
+            sessions: vec![s],
+            current: None,
+        };
+        media.update(ready(player.clone()));
+        media.pin(Some(player.id));
+        media.update(Snapshot::Locked);
+        assert_eq!(media.caption(), "Media suspended");
+        assert!(media.command(Control::Pause).is_none());
+        player.playback = Playback::Paused;
+        player.controls = Some(vec![Control::Play]);
+        media.update(ready(player.clone()));
+        assert_eq!(media.pinned(), Some(player.id));
+        assert!(media.command(Control::Play).is_some());
+        assert!(media.command(Control::Pause).is_none());
+        media.update(Snapshot::Locked);
+        media.update(ready(session(2, "Other", Playback::Playing)));
+        assert!(media.pinned().is_none());
     }
 
     #[test]
