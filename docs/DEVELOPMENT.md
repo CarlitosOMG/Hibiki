@@ -89,9 +89,14 @@ For physical acceptance, use two displays and an interactive release build.
 3. Put Hibiki on the secondary display and unplug that display while the
    window is open. Check that the card, title bar and controls are reachable
    above the remaining taskbar. Relaunch with only the remaining screen attached.
-4. Reconnect the second screen, move back and exit. Disconnect the second
-   display before starting Hibiki again. Check the startup fallback. Also
-   try disconnecting while minimized and restoring from the taskbar.
+4. Reconnect the secondary display and record where Hibiki appears before
+   moving it manually. Place it on the secondary display and exit. Disconnect
+   that display before relaunching to check the startup fallback. Also try
+   disconnecting while minimized and restoring from the taskbar.
+
+The owner tested 0.4 with two physical displays. When the secondary display
+was disconnected, Hibiki moved to the remaining active screen. On reconnect,
+it returned to the original display on this setup.
 
 To verify transport, pin a private test session using F6. Exercise Previous,
 Next, Pause and Play on the card, checking the receiving session after each
