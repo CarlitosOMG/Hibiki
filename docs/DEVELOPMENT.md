@@ -27,8 +27,8 @@ cargo run --locked -p hibiki
 
 `--version` and `-V` print Hibiki and the workspace version, then exit.
 The window requires a DX12 adapter and Windows desktop composition. Place a
-contrasting window behind Hibiki. Its contents should show through the client
-area, while the title bar and resize border stay usable. Resize, minimize and
+contrasting window behind Hibiki. Check the area outside the card and glow for
+transparency. Check the title bar and resize border. Resize, minimize and
 restore Hibiki. Check transparency again and try the shortcuts below.
 Close the focused window with Alt+F4.
 PowerShell should report `$LASTEXITCODE` as 0.
@@ -68,6 +68,37 @@ restore, exit and shortcut release. It posts `WM_HOTKEY` to the child thread
 to avoid injecting global keystrokes. Complete the physical shortcut and
 editor click checks above on an interactive desktop.
 
+### Player placement
+
+Run the ignored window suite in both profiles. Each child uses isolated
+settings. The placement test seeds an unreachable origin, moves to a visible
+point, waits for the write and restarts. It then moves the child off screen
+and posts `WM_DISPLAYCHANGE` only to that window. It checks visibility and
+the final saved origin on exit. The card test samples the drag icon over two
+backgrounds, opens the dots menu and queries native hit targets on both the
+drag area and the buttons.
+
+For physical acceptance, use two displays and an interactive release build.
+
+1. Drag the icon or text to the secondary display. Confirm the window
+   follows the pointer, including across different scale factors. Click the
+   dots to open F6. Check that transport controls leave the window in place.
+2. Close Hibiki immediately after a move. Reopen it and check the position.
+   Repeat after minimizing and restoring. Switch F8 on and verify clicks
+   pass through the card. Restore input with Ctrl+Shift+F8.
+3. Put Hibiki on the secondary display and unplug that display while the
+   window is open. Check that the card, title bar and controls are reachable
+   above the remaining taskbar. Relaunch with only the remaining screen attached.
+4. Reconnect the second screen, move back and exit. Disconnect the second
+   display before starting Hibiki again. Check the startup fallback. Also
+   try disconnecting while minimized and restoring from the taskbar.
+
+To verify transport, pin a private test session using F6. Exercise Previous,
+Next, Pause and Play on the card, checking the receiving session after each
+click. Disable Next in the provider and check that its icon dims. Switch
+providers while holding a button and verify that release sends no command
+to a replacement. Check that lock clears the displayed metadata.
+
 ### Edge lighting
 
 Run the opt-in window suite above in debug and release. The edge test opens
@@ -78,7 +109,7 @@ With no playing session it also checks preview expiry and replay.
 
 1. Pause playback. Press F7 and choose **Preview for 2 seconds**. Check all
    four edges and corners over a contrasting background. Expect a clear center
-   throughout and a fully transparent client area after 2.5 seconds.
+   throughout and a clear perimeter after 2.5 seconds. The card stays visible.
 2. Pin a playing test session with F6. Change the palette and thickness with
    F7. Resize the window, minimize and restore it. Check the selected style
    and repeat on displays with different scale factors when available.
@@ -115,7 +146,7 @@ resumption, a metadata-only change and removal.
    arrow keys and Enter, and check for **Pinned**.
 3. Pause in that player. Start a second player and verify the original
    session stays selected. Resume the first player and change tracks.
-4. Right-click the client area and select the other session. Close its
+4. Right-click the transparent area and select the other session. Close its
    provider, then check that the pin clears after Windows removes the session.
    Try **Follow Windows** and **Refresh sessions**. A provider may keep a
    paused or closed tab in the catalog until its process exits.

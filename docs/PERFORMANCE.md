@@ -145,3 +145,21 @@ The process responded throughout and exited with code 0. The process CPU
 time delta was 0 ms at counter resolution in each interval. This check
 counts application presentations. The compositor runs independently.
 The full reference protocol, including frame-time percentiles, is pending.
+
+## Player card
+
+A local release probe during 0.4 development pinned a private, silent Windows
+transport session by its unique test title. It sent mouse messages only to the
+test window. The synthetic provider received Previous, Next, Pause and Play
+from the card in that order. The pause changed its published state before the
+second center click. The probe recorded a process CPU delta of 0 ms at Windows
+counter resolution over 10 seconds each at steady brightness and after fading.
+The GDI object count was 13 at both ends of each interval.
+
+A separate release run of `60207ac` measured a stationary visible player
+after four seconds of warm-up with placement storage disabled. PowerShell
+sampled the child process before and after 12.047 s. Total processor time
+stayed at 1,156.25 ms, handles stayed at 375 and private bytes went from
+121,815,040 to 108,142,592. The window responded and exited with code 0.
+These short samples cover idle behavior only. Sustained resizing and physical
+monitor removal still need measurements under the reference protocol.

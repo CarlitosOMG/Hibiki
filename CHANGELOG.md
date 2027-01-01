@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added a draggable player card for the selected Windows session. It remembers
+  its position across restarts and returns to a visible work area when a
+  display disappears. Use the dots to open the session menu.
+
 - Added edge lighting for the selected session. F7 offers four palettes,
   four thicknesses and a preview. The window stops requesting frames when
   the light reaches full brightness or finishes fading out.

@@ -1,4 +1,22 @@
-# 0.3 — Edge lighting complete on main
+# 0.4 — Player in progress
+
+`feat/player` starts at `main` (`10ba273`, PR #9). Drag the icon or
+track text to move Hibiki. The card follows F6 selection and exposes supported
+transport controls. [Placement](decisions/0006-player.md) survives a restart
+and moves the window into an available work area after a display change.
+
+[Local checks](DEVELOPMENT.md#player-placement) passed on Windows MSVC at
+`60207ac`: format, check, Clippy, 32 automated tests, startup, version and
+release build. Seven window tests and the silent two-session fixture passed
+in debug and release. Native hit tests distinguished drag areas from buttons.
+A simulated display change recovered a hidden window and saved its corrected
+origin. A [transport probe](PERFORMANCE.md#player-card) exercised all three
+buttons against a private provider.
+
+Next, confirm dragging between displays with different scaling and physically
+unplug the monitor holding the player. The milestone awaits that check.
+
+## 0.3 — Edge lighting complete on main
 
 [PR #8](https://github.com/CarlitosOMG/Hibiki/pull/8) landed on `main` at
 [`9a0de55`](https://github.com/CarlitosOMG/Hibiki/commit/9a0de55ecdbfa6ad30e0d506bf539e7aaffcd336).
@@ -8,7 +26,7 @@ passed on that commit after integration.
 
 F7 changes the palette and thickness or previews the effect without a player.
 The selected session drives the glow. Pause, stop or disable lighting to fade
-to a transparent client area in 500 ms.
+to a clear perimeter in 500 ms.
 
 [Windows checks](DEVELOPMENT.md#edge-lighting) passed locally on MSVC:
 format, check, Clippy, 27 automated tests, startup, version and release build.
