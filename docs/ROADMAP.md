@@ -7,7 +7,7 @@ Targets are acceptance gates, not release dates. Only mark shipped after testing
 | Phase 0 | Repository foundation (complete) | Clean checkout builds on Windows, CI passes, owner confirms license and main rules |
 | 0.1.0 | Transparent window ([complete on main](STATUS.md)) | Click through to desktop, redraw on demand, recover after resize and exit cleanly |
 | 0.2 | Windows media ([complete](STATUS.md)) | Select a session, reflect pause/track changes, disable unsupported controls |
-| 0.3 | Edge lighting ([in progress](STATUS.md)) | Adjust palette and thickness, stop frames after fade-out |
+| 0.3 | Edge lighting ([complete locally](STATUS.md)) | Adjust palette and thickness, stop frames after fade-out |
 | 0.4 | Player | Drag, persist placement, recover after unplugging a display |
 | 0.5 | Lyrics | Load local LRC, seek both ways and save offsets |
 | 0.6 | Styles | Preview bundled styles offline, test Japanese fallback and untimed lines |
