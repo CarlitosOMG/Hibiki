@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added edge lighting for the selected session. F7 offers four palettes,
+  four thicknesses and a preview. The window stops requesting frames when
+  the light reaches full brightness or finishes fading out.
+
 - Suspend media updates on Windows desktop lock, discard queued commands and
   reload session metadata and controls on unlock.
 - Added session-specific playback and navigation to F6. Unsupported controls

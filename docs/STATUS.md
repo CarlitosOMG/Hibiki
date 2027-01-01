@@ -1,4 +1,18 @@
-# 0.2 — Windows media complete on main
+# 0.3 — Edge lighting in progress
+
+Local branch `feat/edge-lighting` starts at `main` (`9864ea9`, PR #7).
+F7 changes the palette and thickness or previews the effect without a player.
+The selected session drives the glow. Pause, stop or disable lighting to fade
+to a transparent client area in 500 ms.
+
+[Windows checks](DEVELOPMENT.md#edge-lighting) passed locally on MSVC:
+format, check, Clippy, 27 automated tests, startup, version and release build.
+Five window tests and the two-session fixture passed in debug and release.
+A [release probe](PERFORMANCE.md#edge-lighting) recorded zero new presentations
+over 12 s after pause and 4 s after preview expiry. Next, review the appearance
+on the target displays and confirm the milestone with the owner.
+
+## 0.2 — Windows media complete on main
 
 The owner accepted [0.2](ROADMAP.md) on `feat/windows-media` at `74da689`.
 [PR #6](https://github.com/CarlitosOMG/Hibiki/pull/6) landed on `main` at
@@ -11,8 +25,6 @@ passed on the integrated commit.
 0.1.0 milestone. The workspace still reports `0.1.0-dev.1` pending a separate
 [release](GOVERNANCE.md#releases).
 
-## Windows media
-
 Press F6 or right-click the interactive client area to pin a session or
 follow Windows. The title shows playback state, track, artist and source.
 The [event worker](decisions/0003-windows-media.md) reads metadata locally.
@@ -20,7 +32,7 @@ The [command path](decisions/0004-media-commands.md) targets the original
 session and rechecks support before each attempt. F6 grays out unavailable
 actions. Reselect a pinned provider if the title asks for confirmation.
 
-[Local validation](DEVELOPMENT.md) passed on Windows MSVC, including format,
+[0.2 validation](DEVELOPMENT.md) passed on Windows MSVC, including format,
 check, Clippy, 22 automated tests, startup, version output and the release build.
 Four window tests and a two-session fixture passed in debug and release.
 The fixture verified all ten transport actions using Windows button events.

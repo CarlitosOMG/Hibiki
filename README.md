@@ -4,7 +4,7 @@ A Windows-first desktop companion for music, built in native Rust.
 The goal is a customizable player, animated lyrics, lighting and wallpapers
 with built-in styles and optional community themes.
 
-**0.2 Windows media milestone complete.** Run `cargo run --locked -p hibiki`
+**0.3 Edge lighting in progress.** Run `cargo run --locked -p hibiki`
 on Windows to open a resizable window with a transparent client area. It starts
 interactive. Close it with the title bar or Alt+F4 while focused.
 Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
@@ -38,6 +38,22 @@ player has disappeared, the selection returns to **Follow Windows**.
 
 Selection lasts for the current run. See the
 [Windows test steps](docs/DEVELOPMENT.md#media-sessions) for provider checks.
+
+### Edge lighting
+
+The inside edges of Hibiki light up when the selected session plays. Pause
+or stop playback to fade them out over 500 ms. The center stays transparent.
+
+- Focus Hibiki and press **F7**, or choose **Edge lighting…** from **F6**.
+  If clicks pass through the window, restore control with **Ctrl+Shift+F8** first.
+- Pick **Aurora** (cyan to violet), **Sunset** (amber to rose), **Lagoon**
+  (mint to teal) or **Frost** (white). Choose **1** through **4** for a
+  thickness of 4, 12, 24 or 40 device-independent pixels.
+- With lighting enabled and playback idle, changing the style starts a
+  two-second preview. Choose **Preview for 2 seconds** to replay it without
+  a media session. The light fades out automatically.
+- Toggle **Enable edge lighting** independently of playback. **Reset defaults**
+  restores Aurora at 12 pixels and enables the effect for the current run.
 
 ### Mouse control
 

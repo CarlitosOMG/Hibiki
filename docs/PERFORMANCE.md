@@ -119,3 +119,29 @@ After a 3 s settling period the process responded with 391 handles and added
 41-cycle run sampled 380 handles after cycle 1 and 391 after cycles 10, 20,
 30, 40 and 41. Both child processes closed with code 0. These short checks
 cover simulated transitions and do not establish a long-term resource budget.
+
+## Edge lighting
+
+A local release build of `4174d36` used a temporary log immediately after
+each `queue.present`, including transparent clears. PowerShell drained the
+log and compared line counts during settled intervals with the window visible
+and stationary. The workstation used the two displays, drivers and Balanced
+plan recorded in the native window sample above.
+
+Pin a silent local file in Chrome, pause it through F6, use the F7 preview
+while paused, then resume through F6. The pause captured 31 presentations
+from full brightness to transparent, including 28 intermediate readings.
+Counts depend on scheduling and window invalidations.
+
+| State after settling | Observed interval | Additional presentations |
+| --- | ---: | ---: |
+| Playing | 2.42 s | 0 |
+| Paused after fade | 12.05 s | 0 |
+| Preview at full brightness | 0.92 s | 0 |
+| Preview after fade | 4.26 s | 0 |
+| Playing after resume | 1.21 s | 0 |
+
+The process responded throughout and exited with code 0. The process CPU
+time delta was 0 ms at counter resolution in each interval. This check
+counts application presentations. The compositor runs independently.
+The full reference protocol, including frame-time percentiles, is pending.
