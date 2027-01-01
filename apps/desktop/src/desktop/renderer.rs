@@ -1,4 +1,9 @@
-use std::sync::Arc;
+mod edges;
+
+use std::{sync::Arc, time::Instant};
+
+use edges::Edges;
+use hibiki::lighting::Lighting;
 
 use wgpu::{CompositeAlphaMode, CurrentSurfaceTexture as Frame};
 use winit::{dpi::PhysicalSize, window::Window};
@@ -11,12 +16,13 @@ pub(super) struct Renderer {
     adapter: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
+    edges: Option<Edges>,
     configured: Option<PhysicalSize<u32>>,
     pub(super) window: Arc<Window>,
 }
 
 pub(super) enum Redraw {
-    Done,
+    Done(Option<Instant>),
     Retry,
 }
 
@@ -43,6 +49,7 @@ impl Renderer {
             adapter,
             device,
             queue,
+            edges: None,
             configured: None,
             window,
         })
@@ -53,6 +60,13 @@ impl Renderer {
         let config = transparent_config(&caps, size)?;
         let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
         self.surface.configure(&self.device, &config);
+        if self
+            .edges
+            .as_ref()
+            .is_none_or(|edges| edges.format != config.format)
+        {
+            self.edges = Some(Edges::new(&self.device, config.format));
+        }
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(error.into());
         }
@@ -60,7 +74,11 @@ impl Renderer {
         Ok(())
     }
 
-    pub(super) fn redraw(&mut self, size: PhysicalSize<u32>) -> Result<Redraw, DesktopError> {
+    pub(super) fn redraw(
+        &mut self,
+        size: PhysicalSize<u32>,
+        lighting: &Lighting,
+    ) -> Result<Redraw, DesktopError> {
         if self.configured != Some(size) {
             self.configure(size)?;
         }
@@ -81,17 +99,24 @@ impl Renderer {
                 return Ok(Redraw::Retry);
             }
             Frame::Timeout => return Ok(Redraw::Retry),
-            Frame::Occluded => return Ok(Redraw::Done),
+            Frame::Occluded => return Ok(Redraw::Done(None)),
             Frame::Validation => return Err("Failed to acquire a valid surface texture".into()),
         };
-        self.present(frame);
-        Ok(Redraw::Done)
+        let (level, next) = lighting.sample(Instant::now());
+        self.present(frame, size, lighting, level);
+        Ok(Redraw::Done(next))
     }
 
-    fn present(&self, frame: wgpu::SurfaceTexture) {
+    fn present(
+        &self,
+        frame: wgpu::SurfaceTexture,
+        size: PhysicalSize<u32>,
+        lighting: &Lighting,
+        level: f32,
+    ) {
         let view = frame.texture.create_view(&Default::default());
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -103,6 +128,20 @@ impl Renderer {
             })],
             ..Default::default()
         });
+        // The last fading frame and every idle invalidation only clear.
+        if level > 0.0
+            && let Some(edges) = &self.edges
+        {
+            edges.draw(
+                &self.queue,
+                &mut pass,
+                size,
+                self.window.scale_factor(),
+                lighting,
+                level,
+            );
+        }
+        drop(pass);
         self.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
         self.queue.present(frame);
