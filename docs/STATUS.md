@@ -1,4 +1,4 @@
-# 0.4 — Player in progress
+# 0.4 — Player complete locally
 
 `feat/player` starts at `main` (`10ba273`, PR #9). Drag the icon or
 track text to move Hibiki. The card follows F6 selection and exposes supported
@@ -13,8 +13,9 @@ A simulated display change recovered a hidden window and saved its corrected
 origin. A [transport probe](PERFORMANCE.md#player-card) exercised all three
 buttons against a private provider.
 
-Next, confirm dragging between displays with different scaling and physically
-unplug the monitor holding the player. The milestone awaits that check.
+The owner confirmed [physical display recovery](DEVELOPMENT.md#player-placement).
+Hibiki moved to the remaining screen when the secondary display was unplugged
+and returned to its original screen when it was reconnected.
 
 ## 0.3 — Edge lighting complete on main
 
