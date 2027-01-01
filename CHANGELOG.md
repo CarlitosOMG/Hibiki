@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Listed the controls currently enabled in each player under its session
+  in the native Windows menu.
 - Added a Windows media session picker (F6 or right-click). The title bar
   follows track, artist and playback changes for the selected session.
 

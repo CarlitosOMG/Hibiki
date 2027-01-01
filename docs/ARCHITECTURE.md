@@ -10,6 +10,12 @@ the slot goes from empty to full. The [selection model](../apps/desktop/src/medi
 chooses a session from owned data. The window updates its native title without
 requesting a GPU frame. See [ADR 3](decisions/0003-windows-media.md).
 
+The worker reads playback status and [enabled controls](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionplaybackcontrols)
+from the same playback info object. A failed capability read clears that
+session's list while preserving any readable playback state. Each F6 popup
+displays a fixed snapshot. Reopen it to see later changes. Its gray summary
+rows have no command IDs and cannot trigger playback.
+
 Future timing consumers should estimate position from a monotonic clock and
 reset on pause, seek or track change. Discard stale artwork by track generation.
 

@@ -20,11 +20,14 @@ updates the title automatically.
 - Choose a session to pin it, even while paused. In the menu, **1** through
   **9** select the corresponding rows. **Follow Windows** restores automatic
   selection, as does removing the pinned session from the Windows catalog.
+- The gray line under each session lists the controls currently enabled in
+  that player. Reopen the menu after pausing or changing tracks to see the
+  new set. **Toggle play/pause** is a separate capability from **Play** or
+  **Pause**. Use the player itself to control playback.
 - Choose **Refresh sessions** to retry access or reload missing metadata.
   Press **Esc** to dismiss the menu.
 
-This iteration reads local Windows metadata. Use the player for playback
-controls. Selection lasts for the current run. See the
+Selection lasts for the current run. See the
 [Windows test steps](docs/DEVELOPMENT.md#media-sessions) for provider checks.
 
 ### Mouse control

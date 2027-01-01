@@ -12,14 +12,20 @@ follow Windows. The title shows playback state, track, artist and source.
 The [event worker](decisions/0003-windows-media.md) reads metadata locally.
 
 [Local validation](DEVELOPMENT.md) passed on Windows MSVC, including format,
-check, Clippy, 12 automated tests, version output, startup and the release build.
+check, Clippy, 13 automated tests, version output, startup and the release build.
 Three window tests and a two-session Windows provider test passed in debug
 and release. The fixtures exercised pause, resume, metadata-only changes,
 session removal and selection while another session started.
 
-Next, verify two independent players and check providers with missing
-capabilities before exposing playback commands. [0.2](ROADMAP.md) remains
-open. See [idle samples](PERFORMANCE.md) for the local measurement conditions.
+The native menu lists each session's enabled controls. Windows Media Player
+and a separate WinRT playlist passed the [two-player check](DEVELOPMENT.md#media-sessions).
+Pause changed the reported play and pause flags. Stepping between playlist
+entries swapped next and previous. The pin held across both changes.
+See [measurements](PERFORMANCE.md) for a release smoke sample.
+
+[0.2](ROADMAP.md) remains open. Next, define how to verify a command's target
+after a catalog change and disable unsupported actions before enabling control
+of playback. The current menu reports capabilities only.
 
 ## Completed on main
 

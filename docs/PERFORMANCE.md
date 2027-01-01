@@ -87,3 +87,12 @@ The process responded at each sample and closed with code 0. CPU deltas use
 `TotalProcessorTime` at counter resolution. GPU readings are point samples
 across 13 process engines. This measures idle observation only. Event bursts,
 provider churn and the single-display reference scenario still need profiling.
+
+## Two-session capability smoke check
+
+Release build `1ce024a` observed one playing session and one paused queue
+after the selection check. With the window open, the menu closed and a 3 s
+settling period, `TotalProcessorTime` added 0 ms at counter resolution over
+12.014 s. The process responded with 390 handles at the final sample and
+exited with code 0. This short check covers idle event handling. The full
+reference protocol and high-frequency provider events remain outstanding.
