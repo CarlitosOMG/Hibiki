@@ -1,3 +1,4 @@
+mod edge_menu;
 mod input;
 mod media_menu;
 mod popup;
@@ -77,6 +78,21 @@ fn after_redraw(result: Redraw, retried: &mut bool) -> ControlFlow {
 }
 
 impl Desktop {
+    fn choose_edges(&mut self) {
+        let Some(renderer) = &self.renderer else {
+            return;
+        };
+        match edge_menu::choose(&renderer.window, &self.lighting) {
+            Ok(Some(change)) => {
+                self.lighting.apply(change, Instant::now());
+                self.retried = false;
+                renderer.window.request_redraw();
+            }
+            Ok(None) => {}
+            Err(error) => eprintln!("Could not open edge lighting menu: {error}"),
+        }
+    }
+
     fn sync_lighting(&mut self, locked: bool) {
         let changed = if locked {
             self.lighting.suspend()
@@ -95,7 +111,7 @@ impl Desktop {
 
     fn title(&self) -> String {
         format!(
-            "{} | F6: media | {}{}",
+            "{} | F6: media | F7: edges | {}{}",
             self.click_through.title(),
             if self.command_failed {
                 "Command failed · "
@@ -199,17 +215,27 @@ impl ApplicationHandler for Desktop {
                 ..
             }
         );
-        let shortcut = matches!(
-            &event, WindowEvent::KeyboardInput { event: key, is_synthetic: false, .. }
-            if key.state == ElementState::Pressed && !key.repeat
-                && key.logical_key == Key::Named(NamedKey::F6)
-        );
-        if (shortcut || at_cursor) && self.click_through.interactive() {
+        let shortcut = match &event {
+            WindowEvent::KeyboardInput {
+                event: key,
+                is_synthetic: false,
+                ..
+            } if key.state == ElementState::Pressed && !key.repeat => Some(&key.logical_key),
+            _ => None,
+        };
+        if shortcut == Some(&Key::Named(NamedKey::F7)) && self.click_through.interactive() {
+            self.choose_edges();
+            return;
+        }
+        if (shortcut == Some(&Key::Named(NamedKey::F6)) || at_cursor)
+            && self.click_through.interactive()
+        {
             self.command_failed = false;
             match media_menu::choose(window, &self.media, at_cursor) {
                 Ok(Some(media_menu::Choice::Send(request))) => {
                     self.command_failed = !self.monitor.as_ref().is_some_and(|m| m.submit(request));
                 }
+                Ok(Some(media_menu::Choice::Lighting)) => self.choose_edges(),
                 Ok(Some(media_menu::Choice::Follow)) => self.media.pin(None),
                 Ok(Some(media_menu::Choice::Pin(id))) => self.media.pin(Some(id)),
                 Ok(Some(media_menu::Choice::Refresh)) => {

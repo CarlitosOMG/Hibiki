@@ -75,6 +75,10 @@ impl Lighting {
         !self.muted
     }
 
+    pub fn can_preview(&self) -> bool {
+        self.enabled() && !self.playing
+    }
+
     pub fn playback(&mut self, playing: bool, now: Instant) -> bool {
         if self.playing == playing {
             return false;
@@ -192,6 +196,7 @@ mod tests {
     fn preview_sleeps_until_release_and_skips_overdue_frames() {
         let now = Instant::now();
         let mut light = Lighting::default();
+        assert!(light.can_preview());
         light.apply(Change::Palette(Palette::Sunset), now);
         light.apply(Change::Thickness(Thickness::Wide), now);
         assert_eq!(light.palette, Palette::Sunset);
@@ -205,9 +210,11 @@ mod tests {
         let mut light = Lighting::default();
         let start = Instant::now();
         light.apply(Change::Toggle, start);
+        assert!(!light.can_preview());
         assert!(!light.playback(true, start));
         assert_eq!(light.sample(start + RISE), (0.0, None));
         light.apply(Change::Reset, start);
+        assert!(!light.can_preview());
         assert_eq!(light.sample(start + RISE), (1.0, None));
         light.playback(false, start + RISE);
         light.apply(Change::Preview, start + RISE);
