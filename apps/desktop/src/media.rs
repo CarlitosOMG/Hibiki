@@ -3,6 +3,10 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionId(pub u64);
 
+/// A single observed provider object. Never transferred by metadata matching.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct InstanceId(pub u64);
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Playback {
     Playing,
@@ -56,6 +60,7 @@ pub enum Control {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
     pub id: SessionId,
+    pub instance: InstanceId,
     pub source: String,
     pub track: Track,
     pub playback: Playback,
@@ -98,23 +103,38 @@ pub enum Snapshot {
 #[derive(Default)]
 pub struct Selection {
     snapshot: Snapshot,
-    pinned: Option<SessionId>,
+    pinned: Option<(SessionId, InstanceId)>,
 }
 
 impl Selection {
     pub fn update(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
-        if let Some(id) = self.pinned {
-            self.pin(Some(id));
+        if let Some((id, _)) = self.pinned
+            && !self.sessions().iter().any(|s| s.id == id)
+        {
+            self.pinned = None;
         }
     }
 
     pub fn pin(&mut self, id: Option<SessionId>) {
-        self.pinned = id.filter(|id| self.sessions().iter().any(|s| s.id == *id));
+        self.pinned = self
+            .sessions()
+            .iter()
+            .find(|s| Some(s.id) == id)
+            .map(|s| (s.id, s.instance));
     }
 
     pub fn pinned(&self) -> Option<SessionId> {
-        self.pinned
+        self.pinned.map(|(id, _)| id)
+    }
+
+    /// Metadata continuity is enough for display. A replacement must be
+    /// explicitly selected before it can receive a pinned session's commands.
+    pub fn target(&self) -> Option<&Session> {
+        self.selected().filter(|s| {
+            self.pinned
+                .is_none_or(|(_, instance)| instance == s.instance)
+        })
     }
 
     pub fn sessions(&self) -> &[Session] {
@@ -128,7 +148,7 @@ impl Selection {
         let Snapshot::Ready { sessions, current } = &self.snapshot else {
             return None;
         };
-        let id = self.pinned.or(*current);
+        let id = self.pinned().or(*current);
         sessions
             .iter()
             .find(|s| Some(s.id) == id)
@@ -143,7 +163,9 @@ impl Selection {
             Snapshot::Ready { .. } => self.selected().map_or_else(
                 || "No media sessions".into(),
                 |session| {
-                    if self.pinned.is_some() {
+                    if self.target().is_none() {
+                        format!("Reselect · {}", session.label())
+                    } else if self.pinned.is_some() {
                         format!("Pinned · {}", session.label())
                     } else {
                         session.label()
@@ -161,6 +183,7 @@ mod tests {
     fn session(id: u64, title: &str, playback: Playback) -> Session {
         Session {
             id: SessionId(id),
+            instance: InstanceId(id),
             source: "Same browser".into(),
             track: Track {
                 title: title.into(),
@@ -189,6 +212,26 @@ mod tests {
         assert_eq!(model.caption(), "Pinned · Paused · Third · Same browser");
         model.pin(None);
         assert!(model.caption().contains("First"));
+    }
+
+    #[test]
+    fn a_display_match_requires_an_explicit_pin_on_the_replacement() {
+        let mut model = Selection::default();
+        let first = session(1, "Same title", Playback::Playing);
+        let mut replacement = first.clone();
+        replacement.instance = InstanceId(3);
+        let ready = |player| Snapshot::Ready {
+            sessions: vec![player],
+            current: None,
+        };
+        model.update(ready(first));
+        model.pin(Some(SessionId(1)));
+        model.update(ready(replacement));
+        assert_eq!(model.pinned(), Some(SessionId(1)));
+        assert!(model.caption().contains("Reselect"));
+        assert!(model.target().is_none());
+        model.pin(Some(SessionId(1)));
+        assert_eq!(model.target().unwrap().instance, InstanceId(3));
     }
 
     #[test]

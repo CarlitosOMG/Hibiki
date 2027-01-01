@@ -25,6 +25,7 @@ fn normalizes_provider_strings_for_native_window_text() {
 fn duplicated_metadata_never_shares_a_session_id() {
     let session = |id| Session {
         id: SessionId(id),
+        instance: InstanceId(id),
         source: "Browser".into(),
         track: Track {
             title: "Track".into(),
