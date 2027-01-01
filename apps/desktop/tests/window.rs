@@ -11,11 +11,12 @@ use windows_sys::{
     Win32::{
         Foundation::{HWND, POINT, RECT},
         Graphics::Gdi::{
-            BLACKNESS, ClientToScreen, GetDC, GetPixel, PatBlt, ReleaseDC, UpdateWindow, WHITENESS,
+            BLACKNESS, ClientToScreen, GetDC, GetPixel, HDC, PatBlt, ReleaseDC, UpdateWindow,
+            WHITENESS,
         },
         UI::Input::KeyboardAndMouse::{
             MAPVK_VK_TO_VSC, MOD_CONTROL, MOD_SHIFT, MapVirtualKeyW, RegisterHotKey,
-            UnregisterHotKey, VK_ESCAPE, VK_F6, VK_F8,
+            UnregisterHotKey, VK_ESCAPE, VK_F6, VK_F7, VK_F8,
         },
         UI::WindowsAndMessaging::*,
     },
@@ -97,7 +98,30 @@ fn dimensions(hwnd: HWND) -> (i32, i32) {
 // Verify the native hit target and visible colors independently. Changing the
 // test-owned backdrop must not require a redraw from Hibiki.
 fn check_client(hwnd: HWND, pass_through: bool) {
-    let mut point = POINT { x: 80, y: 80 };
+    with_backdrop(
+        hwnd,
+        POINT { x: 80, y: 80 },
+        pass_through,
+        |paint, screen, point| {
+            // SAFETY: The supplied DCs and sample point are live throughout this check.
+            unsafe {
+                for (brush, expected) in [(WHITENESS, 0xffffff), (BLACKNESS, 0)] {
+                    assert_ne!(PatBlt(paint, 0, 0, 32, 32, brush), 0);
+                    wait_for("transparent client area", || {
+                        GetPixel(screen, point.x, point.y) == expected
+                    });
+                }
+            }
+        },
+    );
+}
+
+fn with_backdrop(
+    hwnd: HWND,
+    mut point: POINT,
+    pass_through: bool,
+    verify: impl FnOnce(HDC, HDC, POINT),
+) {
     // WindowFromPoint skips STATIC controls. Use a button as a real hit target.
     // SAFETY: point is writable. The built-in BUTTON class takes no creation
     // data. We own the popup and release both DCs on the creating thread.
@@ -131,12 +155,7 @@ fn check_client(hwnd: HWND, pass_through: bool) {
         let screen = GetDC(0);
         assert_ne!(paint, 0);
         assert_ne!(screen, 0);
-        for (brush, expected) in [(WHITENESS, 0xffffff), (BLACKNESS, 0)] {
-            assert_ne!(PatBlt(paint, 0, 0, 32, 32, brush), 0);
-            wait_for("transparent client area", || {
-                GetPixel(screen, point.x, point.y) == expected
-            });
-        }
+        verify(paint, screen, point);
         ReleaseDC(0, screen);
         ReleaseDC(backdrop, paint);
         DestroyWindow(backdrop);
@@ -188,6 +207,75 @@ fn resize_minimize_restore_and_close() {
     }
 
     wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}
+
+fn choose_edge(hwnd: HWND, key: char) {
+    // SAFETY: Only query the child window's menu and post scalar keys to it.
+    unsafe {
+        let thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let opened = || {
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..std::mem::zeroed()
+            };
+            GetGUIThreadInfo(thread, &mut info) != 0 && info.hwndMenuOwner == hwnd
+        };
+        press(hwnd, VK_F7);
+        wait_for("edge menu", opened);
+        assert_ne!(PostMessageW(hwnd, WM_CHAR, key as usize, 1), 0);
+        wait_for("edge selection", || !opened());
+    }
+}
+
+#[test]
+#[ignore = "requires an interactive desktop without color transformations"]
+fn edge_settings_change_color_and_extent_then_clear_the_client() {
+    let _guard = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let (mut app, hwnd) = start_app();
+    wait_for("lighting initialization", || {
+        !title(hwnd).contains("Looking for media")
+    });
+    assert!(title(hwnd).contains("F7: edges"));
+    choose_edge(hwnd, 'f');
+    choose_edge(hwnd, '4');
+    check_client(hwnd, false);
+    with_backdrop(
+        hwnd,
+        POINT { x: 13, y: 92 },
+        false,
+        |paint, screen, point| {
+            // SAFETY: Only sample the two points covered by the live test backdrop.
+            unsafe {
+                assert_ne!(PatBlt(paint, 0, 0, 32, 32, BLACKNESS), 0);
+                let edge = || GetPixel(screen, point.x - 12, point.y);
+                let inner = || GetPixel(screen, point.x, point.y);
+                wait_for("wide frost glow", || {
+                    let c = inner();
+                    c != u32::MAX && c & 255 > 24 && (c >> 16) & 255 > 24
+                });
+                choose_edge(hwnd, 's');
+                wait_for("sunset at the left edge", || {
+                    (edge() & 255) > ((edge() >> 16) & 255) + 40
+                });
+                choose_edge(hwnd, '1');
+                wait_for("narrow glow", || inner() == 0 && edge() & 255 > 40);
+                if !title(hwnd).contains("Playing ·") {
+                    wait_for("automatic preview release", || edge() == 0 && inner() == 0);
+                    choose_edge(hwnd, 'p');
+                    wait_for("replayed preview", || edge() & 255 > 40);
+                }
+                choose_edge(hwnd, 'e');
+                wait_for("transparent edge after fade-out", || {
+                    edge() == 0 && inner() == 0
+                });
+                assert_eq!(WindowFromPoint(point), hwnd);
+            }
+        },
+    );
+    // SAFETY: This is a scalar close message to the test process.
+    assert_ne!(unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) }, 0);
+    wait_for("clean close", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
 }
 
