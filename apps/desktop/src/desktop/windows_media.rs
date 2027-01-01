@@ -9,7 +9,7 @@ use std::{
     thread,
 };
 
-use hibiki::media::{Control, InstanceId, Playback, Session, SessionId, Snapshot, Track};
+use hibiki::media::{Command, Control, InstanceId, Playback, Session, SessionId, Snapshot, Track};
 use windows::{
     Foundation::TypedEventHandler,
     Media::Control::{
@@ -23,12 +23,41 @@ use windows::{
 };
 use winit::event_loop::EventLoopProxy;
 
+mod transport;
+
 #[cfg(test)]
 mod tests;
 
 struct Signal {
     tx: SyncSender<()>,
     refresh: AtomicBool,
+    pending: Mutex<Option<Command>>,
+    rejected: AtomicBool,
+}
+
+impl Signal {
+    fn new(tx: SyncSender<()>) -> Self {
+        Self {
+            tx,
+            refresh: AtomicBool::new(false),
+            pending: Mutex::new(None),
+            rejected: AtomicBool::new(false),
+        }
+    }
+
+    // Only wakeups coalesce. A pending command cannot be overwritten by
+    // another click, a provider notification or a manual refresh.
+    fn submit(&self, request: Command) -> bool {
+        let mut pending = self.pending.lock().unwrap();
+        if pending.is_some() {
+            return false;
+        }
+        *pending = Some(request);
+        !matches!(
+            self.tx.try_send(()),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_))
+        )
+    }
 }
 
 type Wake = Weak<Signal>;
@@ -41,10 +70,7 @@ pub(super) struct Monitor {
 impl Monitor {
     pub fn start(proxy: EventLoopProxy<()>) -> std::io::Result<Self> {
         let (tx, rx) = sync_channel(1);
-        let wake = Arc::new(Signal {
-            tx,
-            refresh: AtomicBool::new(false),
-        });
+        let wake = Arc::new(Signal::new(tx));
         let sender = Arc::downgrade(&wake);
         let latest = Arc::new(Mutex::new(None));
         let output = latest.clone();
@@ -60,6 +86,14 @@ impl Monitor {
                 observe(sender, rx, publish);
             })?;
         Ok(Self { wake, latest })
+    }
+
+    pub fn submit(&self, request: Command) -> bool {
+        self.wake.submit(request)
+    }
+
+    pub fn take_rejection(&self) -> bool {
+        self.wake.rejected.swap(false, Ordering::AcqRel)
     }
 
     pub fn refresh(&self) {
@@ -105,6 +139,10 @@ fn observe(wake: Wake, rx: Receiver<()>, publish: impl Fn(Snapshot)) {
         if result.is_ok() {
             break;
         }
+        // Never replay an old request after manager recovery.
+        if let Some(signal) = wake.upgrade() {
+            signal.pending.lock().unwrap().take();
+        }
         publish(Snapshot::Unavailable);
         if rx.recv().is_err() {
             break;
@@ -145,6 +183,7 @@ fn watch_sessions(
             break;
         };
         let refresh = signal.refresh.swap(false, Ordering::AcqRel);
+        let request = signal.pending.lock().unwrap().take();
         drop(signal);
         let list = manager.GetSessions()?;
         let mut next = Vec::new();
@@ -159,6 +198,16 @@ fn watch_sessions(
                     continue;
                 };
                 next.push(watch);
+            }
+        }
+        // Only object identity has survived reconciliation at this point.
+        // Presentation IDs can transfer by metadata below, instance IDs cannot.
+        if let Some(request) = request {
+            let Some(signal) = wake.upgrade() else {
+                break;
+            };
+            if !transport::dispatch(request, &next) {
+                signal.rejected.store(true, Ordering::Release);
             }
         }
         let mut sessions: Vec<_> = next.iter_mut().map(|w| w.read(refresh)).collect();

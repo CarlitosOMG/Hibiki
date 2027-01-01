@@ -50,6 +50,25 @@ fn duplicated_metadata_never_shares_a_session_id() {
     );
 }
 
+#[test]
+fn media_wakes_coalesce_without_dropping_or_replacing_a_pending_command() {
+    let (tx, rx) = sync_channel(1);
+    let owner = Arc::new(Signal::new(tx));
+    notify(&Arc::downgrade(&owner));
+    let request = Command {
+        target: InstanceId(7),
+        control: Control::Next,
+    };
+    assert!(owner.submit(request));
+    assert!(!owner.submit(Command {
+        target: InstanceId(8),
+        ..request
+    }));
+    rx.try_recv().unwrap();
+    assert_eq!(owner.pending.lock().unwrap().take(), Some(request));
+    assert!(rx.try_recv().is_err());
+}
+
 struct Publisher(HWND);
 
 impl Drop for Publisher {
@@ -111,10 +130,7 @@ fn observe_desktop_session_changes() -> Result<()> {
 
 fn exercise() -> Result<()> {
     let (tx, rx) = sync_channel(1);
-    let owner = Arc::new(Signal {
-        tx,
-        refresh: AtomicBool::new(false),
-    });
+    let owner = Arc::new(Signal::new(tx));
     let weak = Arc::downgrade(&owner);
     let (updates, output) = mpsc::channel();
     let worker = thread::spawn(move || {

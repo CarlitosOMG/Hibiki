@@ -40,6 +40,7 @@ pub fn run() -> Result<(), DesktopError> {
 struct Desktop {
     monitor: Option<windows_media::Monitor>,
     media: Selection,
+    command_failed: bool,
     click_through: ClickThrough,
     renderer: Option<Renderer>,
     error: Option<DesktopError>,
@@ -65,8 +66,13 @@ fn after_redraw(result: Redraw, retried: &mut bool) -> ControlFlow {
 impl Desktop {
     fn title(&self) -> String {
         format!(
-            "{} | F6: media | {}",
+            "{} | F6: media | {}{}",
             self.click_through.title(),
+            if self.command_failed {
+                "Command failed · "
+            } else {
+                ""
+            },
             self.media.caption()
         )
     }
@@ -112,10 +118,13 @@ impl ApplicationHandler for Desktop {
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
-        if let Some(snapshot) = self.monitor.as_ref().and_then(windows_media::Monitor::take) {
-            let before = self.media.caption();
+        if let Some(monitor) = &self.monitor
+            && let Some(snapshot) = monitor.take()
+        {
+            let before = self.title();
             self.media.update(snapshot);
-            if before != self.media.caption() {
+            self.command_failed |= monitor.take_rejection();
+            if before != self.title() {
                 self.update_title();
             }
         }
@@ -160,7 +169,11 @@ impl ApplicationHandler for Desktop {
                 && key.logical_key == Key::Named(NamedKey::F6)
         );
         if (shortcut || at_cursor) && self.click_through.interactive() {
+            self.command_failed = false;
             match media_menu::choose(window, &self.media, at_cursor) {
+                Ok(Some(media_menu::Choice::Send(request))) => {
+                    self.command_failed = !self.monitor.as_ref().is_some_and(|m| m.submit(request));
+                }
                 Ok(Some(media_menu::Choice::Follow)) => self.media.pin(None),
                 Ok(Some(media_menu::Choice::Pin(id))) => self.media.pin(Some(id)),
                 Ok(Some(media_menu::Choice::Refresh)) => {
@@ -168,7 +181,7 @@ impl ApplicationHandler for Desktop {
                         monitor.refresh();
                     }
                 }
-                Ok(None) => return,
+                Ok(None) => {}
                 Err(error) => eprintln!("Could not open media menu: {error}"),
             }
             self.update_title();

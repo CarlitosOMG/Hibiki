@@ -1,4 +1,4 @@
-use hibiki::media::{Control, Selection, SessionId};
+use hibiki::media::{Command, Control, Selection, SessionId};
 use windows::{
     Win32::{
         Foundation::{HWND, POINT},
@@ -19,7 +19,22 @@ pub(super) enum Choice {
     Follow,
     Pin(SessionId),
     Refresh,
+    Send(Command),
 }
+
+// Only direct, parameterless playback and navigation operations belong here.
+const TRANSPORT: &[(Control, &str)] = &[
+    (Control::Play, "&Play"),
+    (Control::Pause, "P&ause"),
+    (Control::PlayPauseToggle, "&Toggle play/pause"),
+    (Control::Stop, "&Stop"),
+    (Control::Previous, "Pre&vious"),
+    (Control::Next, "&Next"),
+    (Control::Rewind, "Re&wind"),
+    (Control::FastForward, "Fast f&orward"),
+    (Control::ChannelUp, "Channel &up"),
+    (Control::ChannelDown, "Channel &down"),
+];
 
 struct Menu(HMENU);
 
@@ -109,6 +124,25 @@ pub(super) fn choose(
             AppendMenuW(menu.0, MF_GRAYED, 0, &label(&media.caption()))?;
         }
         AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null())?;
+        if let Some(selected) = media.selected() {
+            let caption = if media.target().is_some() {
+                format!("Controls for: {}", selected.label())
+            } else {
+                "Reselect the session to enable controls".into()
+            };
+            AppendMenuW(menu.0, MF_GRAYED, 0, &label(&caption))?;
+            for &(control, title) in TRANSPORT {
+                let (flags, id) = match media.command(control) {
+                    Some(command) => {
+                        choices.push(Choice::Send(command));
+                        (MF_STRING, choices.len())
+                    }
+                    None => (MF_GRAYED, 0),
+                };
+                AppendMenuW(menu.0, flags, id, &HSTRING::from(title))?;
+            }
+            AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null())?;
+        }
         choices.push(Choice::Refresh);
         AppendMenuW(
             menu.0,
