@@ -5,6 +5,10 @@ use std::{
 
 use super::*;
 use hibiki::media::Selection;
+use windows::Media::{
+    SystemMediaTransportControlsButton as Button,
+    SystemMediaTransportControlsButtonPressedEventArgs as Pressed,
+};
 use windows::{
     Media::{MediaPlaybackStatus, MediaPlaybackType, SystemMediaTransportControls as Controls},
     Win32::{
@@ -128,6 +132,42 @@ fn observe_desktop_session_changes() -> Result<()> {
     result
 }
 
+struct TestCatalog {
+    selection: Selection,
+    output: mpsc::Receiver<Snapshot>,
+}
+
+impl TestCatalog {
+    fn wait(&mut self, expected: &str, ready: &dyn Fn(&mut Selection) -> bool) {
+        let until = Instant::now() + Duration::from_secs(12);
+        loop {
+            let snapshot = self
+                .output
+                .recv_timeout(until.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|_| panic!("Timed out waiting for {expected}"));
+            assert!(
+                !matches!(snapshot, Snapshot::Unavailable),
+                "GSMTC access unavailable"
+            );
+            self.selection.update(snapshot);
+            if ready(&mut self.selection) {
+                break;
+            }
+        }
+    }
+
+    fn fixture(&self, title: &str) -> &Session {
+        let mut matches = self
+            .selection
+            .sessions()
+            .iter()
+            .filter(|s| s.track.title == title && s.track.artist == "Hibiki fixture");
+        let own = matches.next().expect("fixture must still exist");
+        assert!(matches.next().is_none(), "ambiguous fixture identity");
+        own
+    }
+}
+
 fn exercise() -> Result<()> {
     let (tx, rx) = sync_channel(1);
     let owner = Arc::new(Signal::new(tx));
@@ -138,31 +178,18 @@ fn exercise() -> Result<()> {
             let _ = updates.send(snapshot);
         })
     });
-    let mut selection = Selection::default();
-    let mut wait = |expected: &str, ready: &dyn Fn(&mut Selection) -> bool| {
-        let until = Instant::now() + Duration::from_secs(12);
-        loop {
-            let snapshot = output
-                .recv_timeout(until.saturating_duration_since(Instant::now()))
-                .unwrap_or_else(|_| panic!("Timed out waiting for {expected}"));
-            assert!(
-                !matches!(snapshot, Snapshot::Unavailable),
-                "GSMTC access unavailable"
-            );
-            selection.update(snapshot);
-            if ready(&mut selection) {
-                break;
-            }
-        }
+    let mut catalog = TestCatalog {
+        output,
+        selection: Selection::default(),
     };
-    wait("initial catalog", &|_| true);
+    catalog.wait("initial catalog", &|_| true);
     let window = Publisher::open()?;
     let player = window.controls()?;
     player.SetIsEnabled(true)?;
     player.SetIsPlayEnabled(true)?;
     player.SetIsPauseEnabled(true)?;
     change(&player, "Hibiki track A", MediaPlaybackStatus::Playing)?;
-    wait("track A", &|state| {
+    catalog.wait("track A", &|state| {
         let Some(id) = state
             .sessions()
             .iter()
@@ -176,7 +203,7 @@ fn exercise() -> Result<()> {
     });
     for enabled in [true, false] {
         player.SetIsNextEnabled(enabled)?;
-        wait("next capability change on the pinned player", &|state| {
+        catalog.wait("next capability change on the pinned player", &|state| {
             state.pinned().is_some()
                 && state.selected().is_some_and(|s| {
                     s.track.title == "Hibiki track A"
@@ -187,7 +214,7 @@ fn exercise() -> Result<()> {
         });
     }
     player.SetPlaybackStatus(MediaPlaybackStatus::Paused)?;
-    wait("pause", &|state| {
+    catalog.wait("pause", &|state| {
         state.pinned().is_some()
             && state
                 .selected()
@@ -199,10 +226,27 @@ fn exercise() -> Result<()> {
     other.SetIsPlayEnabled(true)?;
     other.SetIsPauseEnabled(true)?;
     other.SetIsNextEnabled(true)?;
-    change(&other, "Hibiki other player", MediaPlaybackStatus::Playing)?;
-    wait("second session", &|state| {
+    other.SetIsPreviousEnabled(true)?;
+    other.SetIsStopEnabled(true)?;
+    other.SetIsFastForwardEnabled(true)?;
+    other.SetIsRewindEnabled(true)?;
+    other.SetIsChannelUpEnabled(true)?;
+    other.SetIsChannelDownEnabled(true)?;
+    let (buttons, events) = mpsc::channel();
+    let token = other.ButtonPressed(&TypedEventHandler::<Controls, Pressed>::new(
+        move |_, args| {
+            if let Some(event) = args.as_ref() {
+                let _ = buttons.send(event.Button()?);
+            }
+            Ok(())
+        },
+    ))?;
+    let fixture = format!("Hibiki fixture {}", std::process::id());
+    change(&other, &fixture, MediaPlaybackStatus::Playing)?;
+    catalog.wait("second session", &|state| {
         state.sessions().iter().any(|s| {
-            s.track.title == "Hibiki other player"
+            s.track.title == fixture
+                && s.playback == Playback::Playing
                 && s.controls
                     .as_ref()
                     .is_some_and(|c| c.contains(&Control::Next))
@@ -214,22 +258,66 @@ fn exercise() -> Result<()> {
                         .is_some_and(|c| !c.contains(&Control::Next))
             })
     });
+    // The test can only target the synthetic session from this invocation.
+    let instance = catalog.fixture(&fixture).instance;
+    let assert_button = |control, button| {
+        assert!(owner.submit(Command {
+            target: instance,
+            control
+        }));
+        assert_eq!(
+            events
+                .recv_timeout(Duration::from_secs(4))
+                .unwrap_or_else(|_| panic!("Missing {control:?}")),
+            button
+        );
+    };
+    let live = catalog.fixture(&fixture).controls.as_ref().unwrap();
+    for (control, button) in [
+        (Control::PlayPauseToggle, Button::Pause),
+        (Control::Pause, Button::Pause),
+        (Control::Previous, Button::Previous),
+        (Control::Next, Button::Next),
+        (Control::Rewind, Button::Rewind),
+        (Control::FastForward, Button::FastForward),
+        (Control::ChannelUp, Button::ChannelUp),
+        (Control::ChannelDown, Button::ChannelDown),
+        (Control::Stop, Button::Stop),
+    ] {
+        assert!(
+            live.contains(&control),
+            "Fixture did not advertise {control:?}"
+        );
+        assert_button(control, button);
+    }
+
+    other.SetPlaybackStatus(MediaPlaybackStatus::Paused)?;
+    catalog.wait("play on paused provider", &|state| {
+        state.sessions().iter().any(|s| {
+            s.instance == instance
+                && s.controls
+                    .as_ref()
+                    .is_some_and(|c| c.contains(&Control::Play))
+        })
+    });
+    assert_button(Control::Play, Button::Play);
+    other.RemoveButtonPressed(token)?;
     change(&player, "Hibiki track B", MediaPlaybackStatus::Playing)?;
-    wait("new track", &|state| {
+    catalog.wait("new track", &|state| {
         state.pinned().is_some()
             && state.selected().is_some_and(|s| {
                 s.track.title == "Hibiki track B" && s.playback == Playback::Playing
             })
     });
     change(&player, "Hibiki track C", MediaPlaybackStatus::Playing)?;
-    wait("metadata without a playback transition", &|state| {
+    catalog.wait("metadata without a playback transition", &|state| {
         state.pinned().is_some() && state.caption().contains("Hibiki track C")
     });
     player.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
     player.SetIsEnabled(false)?;
     drop(player);
     drop(window);
-    wait("session removal", &|state| state.pinned().is_none());
+    catalog.wait("session removal", &|state| state.pinned().is_none());
     other.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
     other.SetIsEnabled(false)?;
     drop(owner);
