@@ -1,5 +1,6 @@
 mod input;
 mod media_menu;
+mod popup;
 mod renderer;
 mod windows_media;
 
