@@ -1,14 +1,20 @@
+mod bitmap;
 mod edges;
+mod panel;
 
 use std::{sync::Arc, time::Instant};
 
 use edges::Edges;
-use hibiki::lighting::Lighting;
+use hibiki::{
+    lighting::Lighting,
+    player::{Hit, Player},
+};
 
 use wgpu::{CompositeAlphaMode, CurrentSurfaceTexture as Frame};
 use winit::{dpi::PhysicalSize, window::Window};
 
-use super::DesktopError;
+use super::{DesktopError, player::Card};
+use panel::Panel;
 
 pub(super) struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -17,6 +23,7 @@ pub(super) struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     edges: Option<Edges>,
+    panel: Option<Panel>,
     configured: Option<PhysicalSize<u32>>,
     pub(super) window: Arc<Window>,
 }
@@ -50,6 +57,7 @@ impl Renderer {
             device,
             queue,
             edges: None,
+            panel: None,
             configured: None,
             window,
         })
@@ -66,6 +74,7 @@ impl Renderer {
             .is_none_or(|edges| edges.format != config.format)
         {
             self.edges = Some(Edges::new(&self.device, config.format));
+            self.panel = Some(Panel::new(&self.device, config.format));
         }
         if let Some(error) = pollster::block_on(scope.pop()) {
             return Err(error.into());
@@ -78,6 +87,8 @@ impl Renderer {
         &mut self,
         size: PhysicalSize<u32>,
         lighting: &Lighting,
+        player: &Player,
+        hover: Option<Hit>,
     ) -> Result<Redraw, DesktopError> {
         if self.configured != Some(size) {
             self.configure(size)?;
@@ -102,6 +113,15 @@ impl Renderer {
             Frame::Occluded => return Ok(Redraw::Done(None)),
             Frame::Validation => return Err("Failed to acquire a valid surface texture".into()),
         };
+        if let Some(panel) = &mut self.panel {
+            panel.prepare(
+                &self.device,
+                &self.queue,
+                Card::layout(size, self.window.scale_factor()),
+                player,
+                hover,
+            )?;
+        }
         let (level, next) = lighting.sample(Instant::now());
         self.present(frame, size, lighting, level);
         Ok(Redraw::Done(next))
@@ -128,7 +148,6 @@ impl Renderer {
             })],
             ..Default::default()
         });
-        // The last fading frame and every idle invalidation only clear.
         if level > 0.0
             && let Some(edges) = &self.edges
         {
@@ -140,6 +159,9 @@ impl Renderer {
                 lighting,
                 level,
             );
+        }
+        if let Some(panel) = &self.panel {
+            panel.draw(&mut pass);
         }
         drop(pass);
         self.queue.submit([encoder.finish()]);

@@ -2,6 +2,7 @@ mod edge_menu;
 mod input;
 mod media_menu;
 mod placement;
+mod player;
 mod popup;
 mod renderer;
 mod windows_media;
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 use hibiki::{
     lighting::Lighting,
     media::{Playback, Selection, Snapshot},
+    player::{Hit, Player, Pointer},
 };
 use input::ClickThrough;
 use renderer::{Redraw, Renderer};
@@ -41,6 +43,7 @@ pub fn run() -> Result<(), DesktopError> {
         app.media.update(Snapshot::Unavailable);
     }
 
+    app.player = Player::from_selection(&app.media, false);
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
 }
@@ -48,6 +51,8 @@ pub fn run() -> Result<(), DesktopError> {
 #[derive(Default)]
 struct Desktop {
     placement: placement::Placement,
+    player: Player,
+    pointer: Pointer,
     monitor: Option<windows_media::Monitor>,
     media: Selection,
     lighting: Lighting,
@@ -127,6 +132,16 @@ impl Desktop {
         )
     }
 
+    fn update_player(&mut self) {
+        let next = Player::from_selection(&self.media, self.command_failed);
+        if self.player != next {
+            self.player = next;
+            if let Some(renderer) = &self.renderer {
+                renderer.window.request_redraw();
+            }
+        }
+    }
+
     fn update_title(&self) {
         if let Some(renderer) = &self.renderer {
             renderer.window.set_title(&self.title());
@@ -149,6 +164,7 @@ impl ApplicationHandler for Desktop {
         let attributes = Window::default_attributes()
             .with_title(self.title())
             .with_inner_size(LogicalSize::new(800, 450))
+            .with_min_inner_size(LogicalSize::new(352, 144))
             .with_visible(false)
             .with_transparent(true)
             .with_no_redirection_bitmap(true)
@@ -184,6 +200,7 @@ impl ApplicationHandler for Desktop {
             self.media.update(snapshot);
             self.command_failed |= monitor.take_rejection();
             self.sync_lighting(locked);
+            self.update_player();
             if before != self.title() {
                 self.update_title();
             }
@@ -215,14 +232,20 @@ impl ApplicationHandler for Desktop {
         };
         let window = &renderer.window;
 
-        let at_cursor = matches!(
-            event,
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Right,
-                ..
-            }
-        );
+        let action = if self.click_through.interactive() {
+            player::input(&mut self.pointer, window, &self.player, &event)
+        } else {
+            None
+        };
+        let at_cursor = action == Some(Hit::Menu)
+            || matches!(
+                event,
+                WindowEvent::MouseInput {
+                    state: ElementState::Released,
+                    button: MouseButton::Right,
+                    ..
+                }
+            );
         let shortcut = match &event {
             WindowEvent::KeyboardInput {
                 event: key,
@@ -235,11 +258,15 @@ impl ApplicationHandler for Desktop {
             self.choose_edges();
             return;
         }
-        if (shortcut == Some(&Key::Named(NamedKey::F6)) || at_cursor)
-            && self.click_through.interactive()
-        {
+        let open_menu = shortcut == Some(&Key::Named(NamedKey::F6)) || at_cursor;
+        let command = action.and_then(|hit| self.player.command(hit));
+        if (open_menu || command.is_some()) && self.click_through.interactive() {
             self.command_failed = false;
-            match media_menu::choose(window, &self.media, at_cursor) {
+            let choice = match command {
+                Some(request) => Ok(Some(media_menu::Choice::Send(request))),
+                None => media_menu::choose(window, &self.media, at_cursor),
+            };
+            match choice {
                 Ok(Some(media_menu::Choice::Send(request))) => {
                     self.command_failed = !self.monitor.as_ref().is_some_and(|m| m.submit(request));
                 }
@@ -256,6 +283,7 @@ impl ApplicationHandler for Desktop {
             }
             self.sync_lighting(false);
             self.update_title();
+            self.update_player();
             return;
         }
 
@@ -263,6 +291,10 @@ impl ApplicationHandler for Desktop {
             WindowEvent::ModifiersChanged(_) | WindowEvent::KeyboardInput { .. } => {
                 let before = self.click_through.title();
                 self.click_through.handle_event(window, &event);
+                if !self.click_through.interactive() {
+                    self.pointer.cancel();
+                    player::motion(&mut self.pointer, window, None);
+                }
                 if before != self.click_through.title() {
                     self.update_title();
                 }
@@ -302,7 +334,7 @@ impl ApplicationHandler for Desktop {
                 if !drawable(size, self.occluded, window.is_minimized() == Some(true)) {
                     return;
                 }
-                match renderer.redraw(size, &self.lighting) {
+                match renderer.redraw(size, &self.lighting, &self.player, self.pointer.hover) {
                     Ok(result) => {
                         event_loop.set_control_flow(after_redraw(result, &mut self.retried))
                     }
