@@ -7,8 +7,9 @@ The [Windows media worker](../apps/desktop/src/desktop/windows_media.rs)
 owns the session manager, event tokens and metadata cache. Callbacks signal a
 bounded channel. The worker replaces one pending snapshot and wakes winit when
 the slot goes from empty to full. The [selection model](../apps/desktop/src/media.rs)
-chooses a session from owned data. The window updates its native title without
-requesting a GPU frame. See [ADR 3](decisions/0003-windows-media.md).
+chooses a session from owned data. Metadata changes update the title without
+requesting a GPU frame. A change in the selected session's playing state
+also drives [edge lighting](decisions/0005-edge-lighting.md). See [ADR 3](decisions/0003-windows-media.md).
 
 The worker reads playback status and [enabled controls](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionplaybackcontrols)
 from the same playback info object. A failed capability read clears that
@@ -44,10 +45,16 @@ surface before the last window reference and exits the event loop.
 Creation, resize and re-exposure request a redraw. Only `RedrawRequested` can
 acquire a frame. Skip minimized, occluded and zero-area windows. Read the latest
 physical size when drawing so coalesced resizes need at most one configuration.
-Present a transparent clear through [DirectComposition](decisions/0002-composition.md).
+Clear to transparent black and draw the lit perimeter in the same
+[DirectComposition](decisions/0002-composition.md) pass.
 Keep disk, network and audio processing off the event loop.
 
-The event loop sleeps after presentation. A timeout, outdated configuration or
+The [lighting model](../apps/desktop/src/lighting.rs) supplies opacity and
+an optional wakeup time. The event loop uses `WaitUntil` while fading or
+waiting for a preview to expire. After the final clear or a steady glow,
+it returns to `Wait`. A desktop lock cancels the effect immediately.
+
+A timeout, outdated configuration or
 lost surface gets one delayed retry. Invalidate outdated sizes and recreate a
 lost surface before configuring it again. Present a suboptimal frame and renew
 the configuration on the next invalidation. Device loss is a separate failure.

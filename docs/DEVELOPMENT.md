@@ -68,6 +68,25 @@ restore, exit and shortcut release. It posts `WM_HOTKEY` to the child thread
 to avoid injecting global keystrokes. Complete the physical shortcut and
 editor click checks above on an interactive desktop.
 
+### Edge lighting
+
+Run the opt-in window suite above in debug and release. The edge test opens
+F7 on its own window, switches from Frost to Sunset and narrows the band
+from 40 to 4 logical pixels. It samples the rim and an inset pixel over a
+black backdrop, then checks both are clear after disabling the light.
+With no playing session it also checks preview expiry and replay.
+
+1. Pause playback. Press F7 and choose **Preview for 2 seconds**. Check all
+   four edges and corners over a contrasting background. Expect a clear center
+   throughout and a fully transparent client area after 2.5 seconds.
+2. Pin a playing test session with F6. Change the palette and thickness with
+   F7. Resize the window, minimize and restore it. Check the selected style
+   and repeat on displays with different scale factors when available.
+3. Pause the pinned player and resume mid-fade. Expect a smooth reversal.
+   Pause again and let the glow disappear. Check [presentation counts](PERFORMANCE.md#edge-lighting)
+   while the window stays still. Resume and disable lighting during playback.
+   The player should keep playing. Reset defaults to restore the light.
+
 ### Media sessions
 
 The window suite opens the native session menu with F6 and cancels it. With
