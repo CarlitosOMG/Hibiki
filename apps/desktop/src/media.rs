@@ -19,7 +19,7 @@ pub enum Playback {
 }
 
 impl Playback {
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Playing => "Playing",
             Self::Paused => "Paused",
@@ -57,7 +57,7 @@ pub enum Control {
     ChannelDown,
 }
 
-/// Captured from the session shown when the menu opened.
+/// Captured from the session shown when the user began the interaction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Command {
     pub target: InstanceId,
