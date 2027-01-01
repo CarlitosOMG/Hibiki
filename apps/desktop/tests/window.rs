@@ -311,3 +311,39 @@ fn keyboard_opens_and_dismisses_the_media_menu() {
     wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
 }
+
+#[test]
+#[ignore = "requires an interactive Windows desktop, sends only synthetic notifications"]
+fn desktop_notifications_suspend_and_refresh_the_media_catalog() {
+    let _desktop = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let (mut app, hwnd) = start_app();
+    let ready = || {
+        let label = title(hwnd);
+        !label.is_empty()
+            && !label.contains("Looking for media")
+            && !label.contains("Media suspended")
+            && !label.contains("Windows media unavailable")
+    };
+    wait_for("initial media snapshot", ready);
+    // SAFETY: Only the test child receives these scalar messages. Posting the
+    // notification exercises its native handler without locking the machine.
+    unsafe {
+        for _ in 0..2 {
+            assert_ne!(
+                PostMessageW(hwnd, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK as usize, 0),
+                0
+            );
+            wait_for("suspended media", || {
+                title(hwnd).ends_with("Media suspended")
+            });
+            assert_ne!(
+                PostMessageW(hwnd, WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK as usize, 0),
+                0
+            );
+            wait_for("fresh media snapshot", ready);
+        }
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
+    }
+    wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
+    assert!(app.0.wait().unwrap().success());
+}

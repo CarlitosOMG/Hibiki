@@ -109,6 +109,11 @@ impl ApplicationHandler for Desktop {
             .and_then(|window| pollster::block_on(Renderer::new(window)));
         match result {
             Ok(renderer) => {
+                if let Some(monitor) = &self.monitor
+                    && let Err(error) = monitor.watch_desktop(&renderer.window)
+                {
+                    eprintln!("Desktop session notifications unavailable: {error}");
+                }
                 renderer.window.set_visible(true);
                 renderer.window.request_redraw();
                 self.renderer = Some(renderer);
