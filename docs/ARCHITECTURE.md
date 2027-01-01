@@ -7,9 +7,10 @@ The [Windows media worker](../apps/desktop/src/desktop/windows_media.rs)
 owns the session manager, event tokens and metadata cache. Callbacks signal a
 bounded channel. The worker replaces one pending snapshot and wakes winit when
 the slot goes from empty to full. The [selection model](../apps/desktop/src/media.rs)
-chooses a session from owned data. Metadata changes update the title without
-requesting a GPU frame. A change in the selected session's playing state
-also drives [edge lighting](decisions/0005-edge-lighting.md). See [ADR 3](decisions/0003-windows-media.md).
+chooses a session from owned data. Update the title when its caption changes.
+Redraw the [player](../apps/desktop/src/player.rs) only when its visible
+content, available commands or interaction state changes. A change in the
+selected session's playing state also drives [edge lighting](decisions/0005-edge-lighting.md). See [ADR 3](decisions/0003-windows-media.md).
 
 The worker reads playback status and [enabled controls](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionplaybackcontrols)
 from the same playback info object. A failed capability read clears that
@@ -47,11 +48,16 @@ acquire a frame. Skip minimized, occluded and zero-area windows. Read the latest
 physical size when drawing so coalesced resizes need at most one configuration.
 Clear to transparent black and draw the lit perimeter in the same
 [DirectComposition](decisions/0002-composition.md) pass.
+Composite the cached [player card](../apps/desktop/src/desktop/renderer/panel.rs)
+last. Its texture survives both light transitions and window moves. The
+[Windows placement adapter](../apps/desktop/src/desktop/placement.rs) restores
+the window before first show and sends position changes to a bounded writer.
+See [ADR 6](decisions/0006-player.md) for hit testing and display recovery.
 Keep disk, network and audio processing off the event loop.
 
 The [lighting model](../apps/desktop/src/lighting.rs) supplies opacity and
 an optional wakeup time. The event loop uses `WaitUntil` while fading or
-waiting for a preview to expire. After the final clear or a steady glow,
+waiting for a preview to expire. After the final fade frame or a steady glow,
 it returns to `Wait`. A desktop lock cancels the effect immediately.
 
 A timeout, outdated configuration or

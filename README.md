@@ -4,19 +4,34 @@ A Windows-first desktop companion for music, built in native Rust.
 The goal is a customizable player, animated lyrics, lighting and wallpapers
 with built-in styles and optional community themes.
 
-**0.3 Edge lighting complete locally.** Run `cargo run --locked -p hibiki`
-on Windows to open a resizable window with a transparent client area. It starts
-interactive. Close it with the title bar or Alt+F4 while focused.
+**0.4 Player in progress.** Run `cargo run --locked -p hibiki`
+on Windows to open the player over a transparent background. Close it with
+the title bar or Alt+F4 while focused.
 Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
+
+### Player
+
+- Drag the icon or track text to move the entire Hibiki window.
+  The card stays near the top center, inside the illuminated edges.
+- Use **Previous**, **Play/Pause** and **Next** for the selected session.
+  Dimmed buttons are unavailable. Click **…** or press **F6** to select
+  another session or see all supported controls.
+- If clicks pass through, press **Ctrl+Shift+F8** to restore input first.
+
+Hibiki remembers the window's top-left corner across restarts. If a display
+disappears, Hibiki moves the window inside the nearest available work area.
+To reset placement, close Hibiki and delete
+`%LOCALAPPDATA%\Hibiki\player-position.txt`. The file contains only two
+coordinates. [Try the placement checks](docs/DEVELOPMENT.md#player-placement).
 
 ### Media sessions
 
 Play something in an app that publishes a Windows media session. Hibiki shows
 its playback state, track, artist and source in the title bar. This information
 can also appear in the task switcher. Changing tracks or pausing in the player
-updates the title automatically.
+updates the card and title automatically.
 
-- Focus Hibiki and press **F6** or right-click its transparent client area.
+- Focus Hibiki and press **F6** or right-click the transparent area.
 - Choose a session to pin it, even while paused. In the menu, **1** through
   **9** select the corresponding rows. **Follow Windows** restores automatic
   selection, as does removing the pinned session from the Windows catalog.
@@ -42,7 +57,8 @@ Selection lasts for the current run. See the
 ### Edge lighting
 
 The inside edges of Hibiki light up when the selected session plays. Pause
-or stop playback to fade them out over 500 ms. The center stays transparent.
+or stop playback to fade them out over 500 ms. The rest of the window around the card
+stays transparent.
 
 - Focus Hibiki and press **F7**, or choose **Edge lighting…** from **F6**.
   If clicks pass through the window, restore control with **Ctrl+Shift+F8** first.
