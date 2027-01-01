@@ -200,25 +200,26 @@ fn watch_sessions(
                 next.push(watch);
             }
         }
-        // Only object identity has survived reconciliation at this point.
-        // Presentation IDs can transfer by metadata below, instance IDs cannot.
+        let mut sessions: Vec<_> = next.iter_mut().map(|w| w.read(refresh)).collect();
+
+        for index in 0..next.len() {
+            let session = &sessions[index];
+            if session.id.0 > first_new_id
+                && let Some(old) =
+                    unique_match(session, &sessions, tracked.iter().map(|w| &w.state))
+                        .and_then(|id| tracked.iter().find(|w| w.state.id == id))
+            {
+                next[index].continue_display(old);
+                sessions[index].id = next[index].state.id;
+                sessions[index].instance = next[index].state.instance;
+            }
+        }
         if let Some(request) = request {
             let Some(signal) = wake.upgrade() else {
                 break;
             };
             if !transport::dispatch(request, &next) {
                 signal.rejected.store(true, Ordering::Release);
-            }
-        }
-        let mut sessions: Vec<_> = next.iter_mut().map(|w| w.read(refresh)).collect();
-
-        for index in 0..next.len() {
-            let session = &sessions[index];
-            if session.id.0 > first_new_id
-                && let Some(id) = unique_match(session, &sessions, tracked.iter().map(|w| &w.state))
-            {
-                next[index].state.id = id;
-                sessions[index].id = id;
             }
         }
         tracked = next;
@@ -259,7 +260,9 @@ fn unique_match<'a>(
 
 struct Watch {
     state: Session,
+    // The catalog wrapper can be replaced independently of a live endpoint.
     source: Source,
+    endpoint: Source,
     dirty: Arc<AtomicBool>,
     _events: Subscriptions,
 }
@@ -297,10 +300,30 @@ impl Watch {
                 playback: Playback::Unknown,
                 controls: None,
             },
+            endpoint: source.clone(),
             source,
             dirty,
             _events: events,
         })
+    }
+
+    fn continue_display(&mut self, prior: &Watch) {
+        self.state.id = prior.state.id;
+        // A unique display match can locate a candidate but cannot redirect
+        // any command to it. Retain the original WinRT object itself only
+        // while it is still open and belongs to the same untruncated app ID.
+        if let Ok(app) = prior.endpoint.SourceAppUserModelId()
+            && !app.is_empty()
+            && self.source.SourceAppUserModelId().is_ok_and(|id| id == app)
+            && prior
+                .endpoint
+                .GetPlaybackInfo()
+                .and_then(|p| p.PlaybackStatus())
+                .is_ok_and(|s| s != Status::Closed)
+        {
+            self.endpoint = prior.endpoint.clone();
+            self.state.instance = prior.state.instance;
+        }
     }
 
     fn read(&mut self, refresh: bool) -> Session {

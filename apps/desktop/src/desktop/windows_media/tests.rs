@@ -301,7 +301,6 @@ fn exercise() -> Result<()> {
         })
     });
     assert_button(Control::Play, Button::Play);
-    other.RemoveButtonPressed(token)?;
     change(&player, "Hibiki track B", MediaPlaybackStatus::Playing)?;
     catalog.wait("new track", &|state| {
         state.pinned().is_some()
@@ -318,6 +317,11 @@ fn exercise() -> Result<()> {
     drop(player);
     drop(window);
     catalog.wait("session removal", &|state| state.pinned().is_none());
+    // Simulate a menu that stayed open while the other publisher exited.
+    // The second provider is still alive even if the catalog wrapper changed.
+    assert_eq!(catalog.fixture(&fixture).instance, instance);
+    assert_button(Control::Play, Button::Play);
+    other.RemoveButtonPressed(token)?;
     other.SetPlaybackStatus(MediaPlaybackStatus::Closed)?;
     other.SetIsEnabled(false)?;
     drop(owner);
