@@ -20,10 +20,15 @@ updates the title automatically.
 - Choose a session to pin it, even while paused. In the menu, **1** through
   **9** select the corresponding rows. **Follow Windows** restores automatic
   selection, as does removing the pinned session from the Windows catalog.
-- The gray line under each session lists the controls currently enabled in
-  that player. Reopen the menu after pausing or changing tracks to see the
-  new set. **Toggle play/pause** is a separate capability from **Play** or
-  **Pause**. Use the player itself to control playback.
+- Reopen **F6** and check **Controls for** before choosing an action. Hibiki
+  enables play, pause, toggle, stop, previous, next, rewind, fast forward and
+  channel changes only when the selected player advertises each operation.
+  A player can support **Toggle play/pause** independently of **Play** or
+  **Pause**. The gray summaries also show reported capabilities for seeking,
+  playback rate, repeat, shuffle and recording. These are informational.
+- Each request stays with the player named when the menu opened. If you see
+  **Command failed**, reopen the menu to check the session and its current
+  controls. **Reselect** means you need to choose the session again.
 - Choose **Refresh sessions** to retry access or reload missing metadata.
   Press **Esc** to dismiss the menu.
 

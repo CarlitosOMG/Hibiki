@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added session-specific playback and navigation to F6. Unsupported controls
+  are disabled. A stale request never falls back to a different player.
 - Listed the controls currently enabled in each player under its session
   in the native Windows menu.
 - Added a Windows media session picker (F6 or right-click). The title bar

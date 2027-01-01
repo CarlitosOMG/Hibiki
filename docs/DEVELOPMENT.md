@@ -74,8 +74,9 @@ The window suite opens the native session menu with F6 and cancels it. With
 a session available it also checks right-click, pinning and automatic selection.
 For an opt-in Windows provider test, run the following on an interactive desktop
 with access to system media sessions. The fixture publishes temporary track
-names and playback states from two hidden windows. It produces no audio and
-sends no commands to other players.
+names and playback states from two hidden windows. It checks all ten native
+button events on its own temporary player, then repeats Play after removing
+the other session. Both windows are silent.
 
 ~~~powershell
 cargo test --locked -p hibiki --bin hibiki observe_desktop_session_changes -- --ignored
@@ -123,3 +124,26 @@ The observed single-file session offered neither Next nor Previous. The queue
 offered Next at the start and Previous at the end. Providers can differ when
 repeat or shuffle is enabled. Treat an empty set (**No controls enabled**) and
 a failed read (**Controls unavailable**) as distinct states.
+
+### Command routing with a stale menu
+
+Use the two local test players above. Reopen F6 after each step except for
+the explicit stale-menu cases. Check both players after every action.
+
+1. Pin the queue. Use Pause, Next, Previous, Play and Toggle play/pause from
+   **Controls for**. The single file should keep playing. Check the disabled
+   Play and Pause rows against the provider, including its separate toggle.
+2. With the queue playing at its first item, leave F6 open. Close the
+   single-file player. When the queue moves up one position, select Pause
+   from the original popup. The queue should pause if its original Windows
+   object remains open. After an identity loss, check for **Reselect**.
+3. Restart the single file and pin the queue again. Leave F6 open on the first
+   item. In the queue player move to its last item so Next becomes unavailable.
+   Invoke the previously enabled Next. Expect **Command failed** and no skip.
+4. Open the menu again, remove the queue session, then invoke the old Pause.
+   The single file must stay playing. Dismiss or reopen F6 to clear the error.
+   Check the no-session state after closing the remaining test player.
+
+Run the workspace tests for deterministic permutations of the same live
+sessions, identical metadata on different instances, missing permissions,
+revoked support and refusal without retry.

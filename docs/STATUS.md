@@ -10,22 +10,24 @@ Local branch `feat/windows-media` starts at `680acfc` on `main`.
 Press F6 or right-click the interactive client area to pin a session or
 follow Windows. The title shows playback state, track, artist and source.
 The [event worker](decisions/0003-windows-media.md) reads metadata locally.
+The [command path](decisions/0004-media-commands.md) targets the original
+session and rechecks support before each attempt. F6 grays out unavailable
+actions. Reselect a pinned provider if the title asks for confirmation.
 
 [Local validation](DEVELOPMENT.md) passed on Windows MSVC, including format,
-check, Clippy, 13 automated tests, version output, startup and the release build.
-Three window tests and a two-session Windows provider test passed in debug
-and release. The fixtures exercised pause, resume, metadata-only changes,
-session removal and selection while another session started.
+check, Clippy, 20 automated tests, startup, version output and the release build.
+Three window tests and a two-session fixture passed in debug and release.
+The fixture verified all ten transport actions using Windows button events.
 
-The native menu lists each session's enabled controls. Windows Media Player
-and a separate WinRT playlist passed the [two-player check](DEVELOPMENT.md#media-sessions).
-Pause changed the reported play and pause flags. Stepping between playlist
-entries swapped next and previous. The pin held across both changes.
-See [measurements](PERFORMANCE.md) for a release smoke sample.
+The [two-player check](DEVELOPMENT.md#command-routing-with-a-stale-menu)
+used the Windows Media Player app and an independent WinRT queue. With F6
+open, the queue moved from index 1 to 0. Pause still reached that queue.
+A revoked Next and an instruction for a removed session both failed safely.
+See [measurements](PERFORMANCE.md) for the release smoke sample.
 
-[0.2](ROADMAP.md) remains open. Next, define how to verify a command's target
-after a catalog change and disable unsupported actions before enabling control
-of playback. The current menu reports capabilities only.
+[0.2](ROADMAP.md) remains open on `feat/windows-media`. Next, verify a
+third-party provider with restrictive controls and test session recovery
+across Windows lock and unlock before owner acceptance.
 
 ## Completed on main
 

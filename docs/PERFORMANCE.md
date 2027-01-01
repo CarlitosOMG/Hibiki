@@ -96,3 +96,12 @@ settling period, `TotalProcessorTime` added 0 ms at counter resolution over
 12.014 s. The process responded with 390 handles at the final sample and
 exited with code 0. This short check covers idle event handling. The full
 reference protocol and high-frequency provider events remain outstanding.
+
+## Idle after transport requests
+
+Release build `cceeba7` ran with a single file playing and an independent
+two-item queue paused. After sending transport requests, closing F6 and waiting
+3 s, PowerShell measured a 0 ms change in process `TotalProcessorTime` over
+12.009 s at counter resolution. The window responded with 398 handles at the
+last sample and closed with code 0. This smoke check does not measure command
+latency or the sustained cost of providers emitting frequent events.
