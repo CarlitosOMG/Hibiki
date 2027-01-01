@@ -1,20 +1,9 @@
+use super::popup::Popup;
 use hibiki::media::{Command, Control, Selection, SessionId};
-use windows::{
-    Win32::{
-        Foundation::{HWND, POINT},
-        UI::WindowsAndMessaging::{
-            AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, HMENU, MF_CHECKED, MF_GRAYED,
-            MF_SEPARATOR, MF_STRING, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-            TrackPopupMenuEx,
-        },
-    },
-    core::{HSTRING, PCWSTR, Result},
-};
-use winit::{
-    raw_window_handle::{HasWindowHandle, RawWindowHandle},
-    window::Window,
-};
+use windows::core::Result;
+use winit::window::Window;
 
+#[derive(Clone, Copy)]
 pub(super) enum Choice {
     Follow,
     Pin(SessionId),
@@ -36,18 +25,9 @@ const TRANSPORT: &[(Control, &str)] = &[
     (Control::ChannelDown, "Channel &down"),
 ];
 
-struct Menu(HMENU);
-
-impl Drop for Menu {
-    fn drop(&mut self) {
-        // SAFETY: This is an owned popup, never attached to a menu bar.
-        let _ = unsafe { DestroyMenu(self.0) };
-    }
-}
-
-fn label(text: &str) -> HSTRING {
+fn label(text: &str) -> String {
     // Ampersands are accelerators in native menus, including in song titles.
-    HSTRING::from(text.replace('&', "&&"))
+    text.replace('&', "&&")
 }
 
 fn reported_controls(controls: Option<&[Control]>) -> String {
@@ -85,84 +65,42 @@ pub(super) fn choose(
     media: &Selection,
     at_cursor: bool,
 ) -> Result<Option<Choice>> {
-    let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|h| h.as_raw()) else {
-        return Ok(None);
-    };
-    // SAFETY: The window outlives this synchronous menu. AppendMenuW copies
-    // the NUL-terminated labels, and no item uses owner-drawn data.
-    unsafe {
-        let menu = Menu(CreatePopupMenu()?);
-        let mut point = POINT::default();
-        if at_cursor {
-            GetCursorPos(&mut point)?;
-        } else if let Ok(origin) = window.inner_position() {
-            point.x = origin.x + 16;
-            point.y = origin.y + 16;
-        }
-        let mut choices = vec![Choice::Follow];
-        let checked = |id| {
-            if id == media.pinned() {
-                MF_CHECKED
-            } else {
-                MF_STRING
-            }
-        };
-        AppendMenuW(menu.0, checked(None), 1, &HSTRING::from("&Follow Windows"))?;
-        for (index, session) in media.sessions().iter().enumerate() {
-            choices.push(Choice::Pin(session.id));
-            let number = index + 1;
-            let accelerator = if number <= 9 { "&" } else { "" };
-            let caption = HSTRING::from(format!(
-                "{accelerator}{number}. {}",
-                label(&session.label())
-            ));
-            AppendMenuW(menu.0, checked(Some(session.id)), choices.len(), &caption)?;
-            let summary = reported_controls(session.controls.as_deref());
-            AppendMenuW(menu.0, MF_GRAYED, 0, &HSTRING::from(summary))?;
-        }
-        if media.sessions().is_empty() {
-            AppendMenuW(menu.0, MF_GRAYED, 0, &label(&media.caption()))?;
-        }
-        AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null())?;
-        if let Some(selected) = media.selected() {
-            let caption = if media.target().is_some() {
-                format!("Controls for: {}", selected.label())
-            } else {
-                "Reselect the session to enable controls".into()
-            };
-            AppendMenuW(menu.0, MF_GRAYED, 0, &label(&caption))?;
-            for &(control, title) in TRANSPORT {
-                let (flags, id) = match media.command(control) {
-                    Some(command) => {
-                        choices.push(Choice::Send(command));
-                        (MF_STRING, choices.len())
-                    }
-                    None => (MF_GRAYED, 0),
-                };
-                AppendMenuW(menu.0, flags, id, &HSTRING::from(title))?;
-            }
-            AppendMenuW(menu.0, MF_SEPARATOR, 0, PCWSTR::null())?;
-        }
-        choices.push(Choice::Refresh);
-        AppendMenuW(
-            menu.0,
-            MF_STRING,
-            choices.len(),
-            &HSTRING::from("&Refresh sessions"),
+    let mut menu = Popup::new()?;
+    menu.item(
+        "&Follow Windows",
+        media.pinned().is_none(),
+        Some(Choice::Follow),
+    )?;
+    for (index, session) in media.sessions().iter().enumerate() {
+        let number = index + 1;
+        let accelerator = if number <= 9 { "&" } else { "" };
+        let caption = format!("{accelerator}{number}. {}", label(&session.label()));
+        menu.item(
+            &caption,
+            media.pinned() == Some(session.id),
+            Some(Choice::Pin(session.id)),
         )?;
-        let command = TrackPopupMenuEx(
-            menu.0,
-            (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON).0,
-            point.x,
-            point.y,
-            HWND(handle.hwnd.get() as *mut _),
-            None,
-        )
-        .0 as usize;
-        Ok(command
-            .checked_sub(1)
-            .and_then(|i| choices.into_iter().nth(i)))
+        let summary = reported_controls(session.controls.as_deref());
+        menu.item(&summary, false, None)?;
     }
+    if media.sessions().is_empty() {
+        menu.item(&label(&media.caption()), false, None)?;
+    }
+    menu.separator()?;
+    if let Some(selected) = media.selected() {
+        let caption = if media.target().is_some() {
+            format!("Controls for: {}", selected.label())
+        } else {
+            "Reselect the session to enable controls".into()
+        };
+        menu.item(&label(&caption), false, None)?;
+        for &(control, title) in TRANSPORT {
+            menu.item(title, false, media.command(control).map(Choice::Send))?;
+        }
+        menu.separator()?;
+    }
+    menu.item("&Refresh sessions", false, Some(Choice::Refresh))?;
+    menu.show(window, at_cursor)
 }
 
 #[cfg(test)]
@@ -181,9 +119,6 @@ mod tests {
 
     #[test]
     fn ampersands_are_literal_in_menu_items() {
-        assert_eq!(
-            super::label("Rock & Roll").to_string_lossy(),
-            "Rock && Roll"
-        );
+        assert_eq!(super::label("Rock & Roll"), "Rock && Roll");
     }
 }
