@@ -32,6 +32,10 @@ updates the title automatically.
 - Choose **Refresh sessions** to retry access or reload missing metadata.
   Press **Esc** to dismiss the menu.
 
+On desktop lock, the title switches to **Media suspended**. After unlocking,
+Hibiki reloads the session list and checks the pinned player again. If a
+player has disappeared, the selection returns to **Follow Windows**.
+
 Selection lasts for the current run. See the
 [Windows test steps](docs/DEVELOPMENT.md#media-sessions) for provider checks.
 

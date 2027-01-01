@@ -15,8 +15,8 @@ session and rechecks support before each attempt. F6 grays out unavailable
 actions. Reselect a pinned provider if the title asks for confirmation.
 
 [Local validation](DEVELOPMENT.md) passed on Windows MSVC, including format,
-check, Clippy, 20 automated tests, startup, version output and the release build.
-Three window tests and a two-session fixture passed in debug and release.
+check, Clippy, 22 automated tests, startup, version output and the release build.
+Four window tests and a two-session fixture passed in debug and release.
 The fixture verified all ten transport actions using Windows button events.
 
 The [two-player check](DEVELOPMENT.md#command-routing-with-a-stale-menu)
@@ -25,9 +25,16 @@ open, the queue moved from index 1 to 0. Pause still reached that queue.
 A revoked Next and an instruction for a removed session both failed safely.
 See [measurements](PERFORMANCE.md) for the release smoke sample.
 
-[0.2](ROADMAP.md) remains open on `feat/windows-media`. Next, verify a
-third-party provider with restrictive controls and test session recovery
-across Windows lock and unlock before owner acceptance.
+[Third-party playback](DEVELOPMENT.md#third-party-media-with-restricted-controls)
+passed in Chrome with a local silent WAV. All ten F6 rows matched Windows
+in both playing and paused states. Next and Previous stayed disabled.
+
+[Desktop recovery](DEVELOPMENT.md#desktop-lock-and-unlock) passed with native
+messages injected into Hibiki only. Two cycles with Chrome covered a pause
+during suspension, updated controls after return and removal of a closed
+player. A physical Win+L and sign-in cycle still requires the operator.
+[0.2](ROADMAP.md) stays open on `feat/windows-media` pending that check and
+owner acceptance.
 
 ## Completed on main
 

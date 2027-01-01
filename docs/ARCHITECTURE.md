@@ -18,6 +18,20 @@ command ID. The worker keeps one pending command separate from wakeups and
 the latest snapshot. It checks the live session again before dispatch.
 See [ADR 4](decisions/0004-media-commands.md) for endpoint identity and failure handling.
 
+The [desktop listener](../apps/desktop/src/desktop/windows_media/desktop_session.rs)
+registers the native window for [this Windows session](https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/nf-wtsapi32-wtsregistersessionnotification).
+The UI callback handles [lock and unlock notifications](https://learn.microsoft.com/en-us/windows/win32/termserv/wm-wtssession-change)
+and wakes the worker. Each transition clears the pending slot and increments
+a revision. The worker drops an unsent command and retries its catalog read
+when a transition interrupts metadata retrieval, including a coalesced pair
+of events. Already dispatched requests stay with their original provider.
+
+While locked, the worker skips catalog reads and the selection model retains
+only the pin. Unlock forces a fresh catalog and metadata read even for quiet
+players. Live handles keep their subscriptions. A lost pin falls back to
+automatic selection and a metadata-only replacement needs confirmation.
+Destroying the window removes the registration and releases its weak sender.
+
 Future timing consumers should estimate position from a monotonic clock and
 reset on pause, seek or track change. Discard stale artwork by track generation.
 

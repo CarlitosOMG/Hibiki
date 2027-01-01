@@ -105,3 +105,17 @@ two-item queue paused. After sending transport requests, closing F6 and waiting
 12.009 s at counter resolution. The window responded with 398 handles at the
 last sample and closed with code 0. This smoke check does not measure command
 latency or the sustained cost of providers emitting frequent events.
+
+## Recovery with a third-party session
+
+Release build `9c6b7ff` used Chrome's local file player with a pinned,
+silent WAV. Windows messages sent only to Hibiki simulated five lock/unlock
+cycles. Polling the test window's title every 15 ms observed the playing pin
+again in 24, 25, 24, 25 and 24 ms. These are approximate desktop observations.
+They exclude Windows authentication and any time spent on the secure desktop.
+
+After a 3 s settling period the process responded with 391 handles and added
+0 ms of `TotalProcessorTime` over 12.015 s at counter resolution. A separate
+41-cycle run sampled 380 handles after cycle 1 and 391 after cycles 10, 20,
+30, 40 and 41. Both child processes closed with code 0. These short checks
+cover simulated transitions and do not establish a long-term resource budget.
