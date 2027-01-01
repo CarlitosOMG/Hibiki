@@ -1,6 +1,7 @@
 #![cfg(windows)]
 
 use std::{
+    path::Path,
     process::{Child, Command},
     sync::Mutex,
     thread,
@@ -77,13 +78,23 @@ fn find_window(pid: u32) -> Option<HWND> {
 }
 
 fn start_app() -> (TestProcess, HWND) {
-    let app = TestProcess(Command::new(env!("CARGO_BIN_EXE_hibiki")).spawn().unwrap());
+    // The existing desktop checks must never move the user's saved player.
+    launch(None)
+}
+
+fn launch(root: Option<&Path>) -> (TestProcess, HWND) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_hibiki"));
+    command.env_remove("LOCALAPPDATA");
+    if let Some(root) = root {
+        command.env("LOCALAPPDATA", root);
+    }
+    let app = TestProcess(command.spawn().unwrap());
     wait_for("window creation", || find_window(app.0.id()).is_some());
     let hwnd = find_window(app.0.id()).unwrap();
     (app, hwnd)
 }
 
-fn dimensions(hwnd: HWND) -> (i32, i32) {
+fn bounds(hwnd: HWND) -> RECT {
     let mut rect = RECT {
         left: 0,
         top: 0,
@@ -92,6 +103,11 @@ fn dimensions(hwnd: HWND) -> (i32, i32) {
     };
     // SAFETY: rect is writable and we read it only after a successful call.
     assert_ne!(unsafe { GetWindowRect(hwnd, &mut rect) }, 0);
+    rect
+}
+
+fn dimensions(hwnd: HWND) -> (i32, i32) {
+    let rect = bounds(hwnd);
     (rect.right - rect.left, rect.bottom - rect.top)
 }
 
@@ -434,4 +450,71 @@ fn desktop_notifications_suspend_and_refresh_the_media_catalog() {
     }
     wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn placement_survives_restart_and_recovers_on_display_change() {
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+    };
+
+    let _guard = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let root = std::env::temp_dir().join(format!("hibiki-placement-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let dir = root.join("Hibiki");
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("player-position.txt");
+    std::fs::write(&path, "-90000 30000").unwrap();
+
+    // SAFETY: All messages target only the test process. The monitor and
+    // window queries use local writable structures of the documented size.
+    unsafe {
+        let work_area = |rect: RECT| {
+            let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONULL);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            (monitor != 0 && GetMonitorInfoW(monitor, &mut info) != 0).then_some(info.rcWork)
+        };
+        let visible = |hwnd| {
+            let rect = bounds(hwnd);
+            work_area(rect).is_some_and(|work| {
+                rect.left >= work.left
+                    && rect.top >= work.top
+                    && rect.right <= work.right
+                    && rect.bottom <= work.bottom
+            })
+        };
+        let (mut app, hwnd) = launch(Some(&root));
+        wait_for("startup fallback", || visible(hwnd));
+        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        let start = bounds(hwnd);
+        let work = work_area(start).unwrap();
+        let (width, height) = dimensions(hwnd);
+        let x = work.left + (work.right - work.left - width) / 2;
+        let y = work.top + (work.bottom - work.top - height) / 2;
+        assert_ne!(SetWindowPos(hwnd, 0, x, y, 0, 0, flags), 0);
+        wait_for("position write", || {
+            std::fs::read_to_string(&path).is_ok_and(|s| s.trim() == format!("{x} {y}"))
+        });
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
+        wait_for("position flush", || app.0.try_wait().unwrap().is_some());
+        assert!(app.0.wait().unwrap().success());
+
+        let (mut app, hwnd) = launch(Some(&root));
+        wait_for("restored window", || {
+            let pos = bounds(hwnd);
+            (pos.left, pos.top) == (x, y)
+        });
+        assert_ne!(SetWindowPos(hwnd, 0, -25000, 25000, 0, 0, flags), 0);
+        wait_for("simulated missing display", || !visible(hwnd));
+        assert_ne!(PostMessageW(hwnd, WM_DISPLAYCHANGE, 32, 0), 0);
+        wait_for("display change recovery", || visible(hwnd));
+        assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
+        wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
+        assert!(app.0.wait().unwrap().success());
+    }
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }
