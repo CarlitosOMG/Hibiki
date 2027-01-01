@@ -1,6 +1,7 @@
 mod edge_menu;
 mod input;
 mod media_menu;
+mod placement;
 mod popup;
 mod renderer;
 mod windows_media;
@@ -26,7 +27,10 @@ use winit::{
 type DesktopError = Box<dyn std::error::Error>;
 
 pub fn run() -> Result<(), DesktopError> {
-    let mut app = Desktop::default();
+    let mut app = Desktop {
+        placement: placement::Placement::load(),
+        ..Desktop::default()
+    };
     let mut builder = EventLoop::builder();
     app.click_through.install(&mut builder);
     let event_loop = builder.build()?;
@@ -43,6 +47,7 @@ pub fn run() -> Result<(), DesktopError> {
 
 #[derive(Default)]
 struct Desktop {
+    placement: placement::Placement,
     monitor: Option<windows_media::Monitor>,
     media: Selection,
     lighting: Lighting,
@@ -159,6 +164,9 @@ impl ApplicationHandler for Desktop {
                 {
                     eprintln!("Desktop session notifications unavailable: {error}");
                 }
+                if let Err(error) = self.placement.restore(&renderer.window) {
+                    eprintln!("Window placement unavailable: {error}");
+                }
                 renderer.window.set_visible(true);
                 renderer.window.request_redraw();
                 self.renderer = Some(renderer);
@@ -260,9 +268,13 @@ impl ApplicationHandler for Desktop {
                 }
             }
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
+                if matches!(event, WindowEvent::CloseRequested) {
+                    self.placement.remember(window);
+                }
                 self.renderer = None;
                 event_loop.exit();
             }
+            WindowEvent::Moved(_) => self.placement.remember(window),
             WindowEvent::Occluded(hidden) => {
                 self.occluded = hidden;
                 event_loop.set_control_flow(ControlFlow::Wait);
@@ -276,6 +288,7 @@ impl ApplicationHandler for Desktop {
                 window.request_redraw();
             }
             WindowEvent::Resized(size) => {
+                self.placement.resized(window);
                 event_loop.set_control_flow(ControlFlow::Wait);
                 self.retried = false;
                 if drawable(size, self.occluded, window.is_minimized() == Some(true)) {
