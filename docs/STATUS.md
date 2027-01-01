@@ -1,6 +1,11 @@
-# 0.3 — Edge lighting complete locally
+# 0.3 — Edge lighting complete on main
 
-Local branch `feat/edge-lighting` starts at `main` (`9864ea9`, PR #7).
+[PR #8](https://github.com/CarlitosOMG/Hibiki/pull/8) landed on `main` at
+[`9a0de55`](https://github.com/CarlitosOMG/Hibiki/commit/9a0de55ecdbfa6ad30e0d506bf539e7aaffcd336).
+The rebase preserved all six patches.
+[Windows Rust](https://github.com/CarlitosOMG/Hibiki/actions/runs/53112147523)
+passed on that commit after integration.
+
 F7 changes the palette and thickness or previews the effect without a player.
 The selected session drives the glow. Pause, stop or disable lighting to fade
 to a transparent client area in 500 ms.
@@ -10,8 +15,7 @@ format, check, Clippy, 27 automated tests, startup, version and release build.
 Five window tests and the two-session fixture passed in debug and release.
 A [release probe](PERFORMANCE.md#edge-lighting) recorded zero new presentations
 over 12 s after pause and 4 s after preview expiry. The owner confirmed the
-appearance of the edges at multiple Windows display scales. The branch is
-ready for a pull request to `main` once the owner authorizes publication.
+appearance of the edges at multiple Windows display scales.
 
 ## 0.2 — Windows media complete on main
 
