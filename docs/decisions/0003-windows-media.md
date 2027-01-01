@@ -1,6 +1,7 @@
 # ADR 3 — Observe Windows media sessions on a dedicated worker
 
-Accepted for the 0.2 prototype.
+Accepted for the 0.2 prototype. [ADR 4](0004-media-commands.md) defines the
+additional identity checks for commands.
 
 A paused session can remain selected while another tab starts playing.
 Reading only the system's current session would lose updates from the tab

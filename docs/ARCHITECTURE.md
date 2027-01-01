@@ -13,8 +13,10 @@ requesting a GPU frame. See [ADR 3](decisions/0003-windows-media.md).
 The worker reads playback status and [enabled controls](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionplaybackcontrols)
 from the same playback info object. A failed capability read clears that
 session's list while preserving any readable playback state. Each F6 popup
-displays a fixed snapshot. Reopen it to see later changes. Its gray summary
-rows have no command IDs and cannot trigger playback.
+displays a fixed snapshot. Informational rows and disabled actions have no
+command ID. The worker keeps one pending command separate from wakeups and
+the latest snapshot. It checks the live session again before dispatch.
+See [ADR 4](decisions/0004-media-commands.md) for endpoint identity and failure handling.
 
 Future timing consumers should estimate position from a monotonic clock and
 reset on pause, seek or track change. Discard stale artwork by track generation.
