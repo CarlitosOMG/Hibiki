@@ -4,9 +4,9 @@ A Windows-first desktop companion for music, built in native Rust.
 The goal is a customizable player, animated lyrics, lighting and wallpapers
 with built-in styles and optional community themes.
 
-**0.2 in progress on Windows.** Run `cargo run --locked -p hibiki` on Windows to
-open a resizable window with a transparent client area. It starts interactive.
-Close it with the title bar or Alt+F4 while focused.
+**0.2 Windows media milestone complete.** Run `cargo run --locked -p hibiki`
+on Windows to open a resizable window with a transparent client area. It starts
+interactive. Close it with the title bar or Alt+F4 while focused.
 Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
 
 ### Media sessions

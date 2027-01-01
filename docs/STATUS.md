@@ -1,6 +1,8 @@
-# 0.2 — Windows media in progress
+# 0.2 — Windows media complete
 
-Local branch `feat/windows-media` starts at `680acfc` on `main`.
+The owner accepted [0.2](ROADMAP.md) on `feat/windows-media` at `74da689`.
+Integration into `main` requires green PR checks and separate owner approval.
+
 [PR #5](https://github.com/CarlitosOMG/Hibiki/pull/5) recorded the completed
 0.1.0 milestone. The workspace still reports `0.1.0-dev.1` pending a separate
 [release](GOVERNANCE.md#releases).
@@ -35,9 +37,7 @@ session automatically. All ten menu flags matched Windows, and Pause from
 F6 changed playback in Chrome. Separate synthetic checks covered provider
 changes and removal during suspension.
 
-[0.2](ROADMAP.md) stays open on `feat/windows-media` pending owner acceptance.
-
-## Completed on main
+## Earlier milestones on main
 
 Phase 0 is complete. [PR #1](https://github.com/CarlitosOMG/Hibiki/pull/1)
 established the workspace. The owner confirmed the [license](../LICENSE) and
