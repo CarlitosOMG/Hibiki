@@ -189,3 +189,17 @@ enabled actions with Windows. Exercise an enabled command on the test player.
 If the provider was replaced, reselect it first. Also test a player that
 exits during the lock interval. Check for a cleared pin and stale metadata
 removal when the refreshed catalog arrives.
+
+#### Physical check result
+
+On local release build `9c6b7ff`, the operator locked Windows with Win+L
+and signed back in. A temporary Chrome profile was playing a silent local
+WAV pinned in Hibiki. The test observed the title enter **Media suspended**
+and then return to **Pinned** and **Playing** for that file in the same
+process. It sent no synthetic session notifications during this cycle.
+
+Without a manual refresh or reselection, all ten F6 actions matched the
+live Windows capability flags. Pause from F6 changed both the pinned title
+and Chrome's Windows session to **Paused**. Hibiki responded and exited with
+code 0. The player stayed open throughout the physical cycle. The separate
+synthetic check covered removal during suspension.
