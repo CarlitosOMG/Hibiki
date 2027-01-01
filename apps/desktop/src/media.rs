@@ -57,6 +57,32 @@ pub enum Control {
     ChannelDown,
 }
 
+/// Captured from the session shown when the menu opened.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Command {
+    pub target: InstanceId,
+    pub control: Control,
+}
+
+impl Command {
+    /// Resolve once in the fresh catalog. Read capabilities and invoke the
+    /// operation on that same object, even when the current player changes.
+    pub fn dispatch<T: Copy>(
+        self,
+        mut live: impl Iterator<Item = (InstanceId, T)>,
+        capabilities: impl FnOnce(T) -> Option<Vec<Control>>,
+        send: impl FnOnce(T, Control) -> bool,
+    ) -> bool {
+        let Some((_, source)) = live.find(|(id, _)| *id == self.target) else {
+            return false;
+        };
+        if !capabilities(source).is_some_and(|enabled| enabled.contains(&self.control)) {
+            return false;
+        }
+        send(source, self.control)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
     pub id: SessionId,
@@ -156,6 +182,18 @@ impl Selection {
             .or_else(|| sessions.first())
     }
 
+    pub fn command(&self, control: Control) -> Option<Command> {
+        let session = self.target()?;
+        session
+            .controls
+            .as_ref()?
+            .contains(&control)
+            .then_some(Command {
+                target: session.instance,
+                control,
+            })
+    }
+
     pub fn caption(&self) -> String {
         match &self.snapshot {
             Snapshot::Loading => "Looking for media…".into(),
@@ -232,6 +270,117 @@ mod tests {
         assert!(model.target().is_none());
         model.pin(Some(SessionId(1)));
         assert_eq!(model.target().unwrap().instance, InstanceId(3));
+    }
+
+    #[test]
+    fn the_menu_captures_its_own_target_and_requires_explicit_support() {
+        let mut model = Selection::default();
+        let mut a = session(1, "Track", Playback::Playing);
+        let mut b = session(2, "Track", Playback::Playing);
+        a.controls = Some(vec![Control::PlayPauseToggle]);
+        b.controls = Some(vec![Control::Pause]);
+        model.update(Snapshot::Ready {
+            sessions: vec![a.clone(), b.clone()],
+            current: Some(a.id),
+        });
+        assert!(model.command(Control::Pause).is_none());
+        let follow = model.command(Control::PlayPauseToggle).unwrap();
+        model.pin(Some(b.id));
+        let pinned = model.command(Control::Pause).unwrap();
+        assert!(model.command(Control::PlayPauseToggle).is_none());
+        b.controls = None;
+        model.update(Snapshot::Ready {
+            sessions: vec![b, a],
+            current: Some(SessionId(2)),
+        });
+        assert!(model.command(Control::Pause).is_none());
+        assert_eq!(follow.target, InstanceId(1));
+        assert_eq!(pinned.target, InstanceId(2));
+    }
+
+    #[test]
+    fn every_action_follows_the_original_object_through_reordering() {
+        let a = (InstanceId(1), "first");
+        let b = (InstanceId(2), "second");
+        for control in [
+            Control::Play,
+            Control::Pause,
+            Control::PlayPauseToggle,
+            Control::Stop,
+            Control::Next,
+            Control::Previous,
+            Control::FastForward,
+            Control::Rewind,
+            Control::ChannelUp,
+            Control::ChannelDown,
+        ] {
+            let request = Command {
+                target: b.0,
+                control,
+            };
+            for catalog in [[a, b], [b, a]] {
+                let mut sent = Vec::new();
+                assert!(request.dispatch(
+                    catalog.into_iter(),
+                    |_| Some(vec![control]),
+                    |source, action| {
+                        sent.push((source, action));
+                        true
+                    }
+                ));
+                assert_eq!(sent, [(b.1, control)]);
+            }
+        }
+    }
+
+    #[test]
+    fn missing_or_replaced_target_never_receives_a_command() {
+        let request = Command {
+            target: InstanceId(1),
+            control: Control::Play,
+        };
+        let replacement = (InstanceId(2), "identical metadata");
+        assert!(!request.dispatch(
+            [replacement].into_iter(),
+            |_| panic!("no live target"),
+            |_, _| panic!("wrong player")
+        ));
+    }
+
+    #[test]
+    fn revoked_support_and_read_errors_cannot_trigger_even_a_toggle() {
+        let request = Command {
+            target: InstanceId(1),
+            control: Control::Pause,
+        };
+        for capabilities in [Some(vec![Control::PlayPauseToggle]), Some(vec![]), None] {
+            let catalog = [(request.target, "pinned")];
+            assert!(!request.dispatch(
+                catalog.into_iter(),
+                |_| capabilities,
+                |_, _| panic!("unexpected send")
+            ));
+        }
+    }
+
+    #[test]
+    fn refusal_is_final_even_when_another_player_can_play() {
+        let request = Command {
+            target: InstanceId(1),
+            control: Control::Play,
+        };
+        let catalog = [(InstanceId(1), "busy"), (InstanceId(2), "available")];
+        let mut calls = 0;
+        assert!(!request.dispatch(
+            catalog.into_iter(),
+            |_| Some(vec![Control::Play]),
+            |source, _| {
+                calls += 1;
+                assert_eq!(source, "busy");
+                false
+            }
+        ));
+        assert_eq!(calls, 1);
     }
 
     #[test]
