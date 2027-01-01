@@ -4,7 +4,10 @@ mod display;
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Sender},
+    sync::{
+        Arc, Mutex,
+        mpsc::{self, SyncSender},
+    },
     thread,
     time::Duration,
 };
@@ -30,7 +33,13 @@ fn write(path: &Path, point: Position) -> io::Result<()> {
 pub(super) struct Placement {
     last: Option<Position>,
     suspended: bool,
-    writer: Option<(Sender<Position>, thread::JoinHandle<()>)>,
+    writer: Option<Writer>,
+}
+
+struct Writer {
+    latest: Arc<Mutex<Position>>,
+    signal: SyncSender<()>,
+    job: thread::JoinHandle<()>,
 }
 
 impl Placement {
@@ -43,16 +52,21 @@ impl Placement {
         };
         let dir = root.join("Hibiki");
         let path = dir.join("player-position.txt");
-        let last = fs::read_to_string(&path).ok().and_then(|text| parse(&text));
-        let (tx, rx) = mpsc::channel();
+        let last = fs::metadata(&path)
+            .ok()
+            .filter(|meta| meta.is_file() && meta.len() <= 64)
+            .and_then(|_| fs::read_to_string(&path).ok())
+            .and_then(|text| parse(&text));
+        let latest = Arc::new(Mutex::new(Position::default()));
+        let pending = latest.clone();
+        let (signal, rx) = mpsc::sync_channel(1);
         let writer = thread::Builder::new()
             .name("placement".into())
             .spawn(move || {
-                while let Ok(mut point) = rx.recv() {
-                    // Coalesce native drag events. Disconnect flushes the final point immediately.
-                    while let Ok(newer) = rx.recv_timeout(Duration::from_millis(350)) {
-                        point = newer;
-                    }
+                while rx.recv().is_ok() {
+                    // A burst needs one pending wake. Disconnect flushes the last point.
+                    while rx.recv_timeout(Duration::from_millis(350)).is_ok() {}
+                    let point = *pending.lock().unwrap_or_else(|err| err.into_inner());
                     if let Err(error) = fs::create_dir_all(&dir).and_then(|()| write(&path, point))
                     {
                         eprintln!("Could not save player position: {error}");
@@ -62,7 +76,13 @@ impl Placement {
         Self {
             last,
             suspended: false,
-            writer: writer.map(|job| (tx, job)).ok(),
+            writer: writer
+                .map(|job| Writer {
+                    latest,
+                    signal,
+                    job,
+                })
+                .ok(),
         }
     }
 
@@ -89,8 +109,9 @@ impl Placement {
             && self.last != Some(point)
         {
             self.last = Some(point);
-            if let Some((tx, _)) = &self.writer {
-                let _ = tx.send(point);
+            if let Some(writer) = &self.writer {
+                *writer.latest.lock().unwrap_or_else(|err| err.into_inner()) = point;
+                let _ = writer.signal.try_send(());
             }
         }
     }
@@ -98,9 +119,9 @@ impl Placement {
 
 impl Drop for Placement {
     fn drop(&mut self) {
-        if let Some((sender, job)) = self.writer.take() {
-            drop(sender);
-            let _ = job.join();
+        if let Some(writer) = self.writer.take() {
+            drop(writer.signal);
+            let _ = writer.job.join();
         }
     }
 }

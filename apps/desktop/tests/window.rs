@@ -510,9 +510,15 @@ fn placement_survives_restart_and_recovers_on_display_change() {
         wait_for("simulated missing display", || !visible(hwnd));
         assert_ne!(PostMessageW(hwnd, WM_DISPLAYCHANGE, 32, 0), 0);
         wait_for("display change recovery", || visible(hwnd));
+        let final_position = bounds(hwnd);
         assert_ne!(PostMessageW(hwnd, WM_CLOSE, 0, 0), 0);
         wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
         assert!(app.0.wait().unwrap().success());
+        let record = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            record.trim(),
+            format!("{} {}", final_position.left, final_position.top)
+        );
     }
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(dir).unwrap();
