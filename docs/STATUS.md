@@ -1,7 +1,11 @@
-# 0.2 — Windows media complete
+# 0.2 — Windows media complete on main
 
 The owner accepted [0.2](ROADMAP.md) on `feat/windows-media` at `74da689`.
-Integration into `main` requires green PR checks and separate owner approval.
+[PR #6](https://github.com/CarlitosOMG/Hibiki/pull/6) landed on `main` at
+[`0e56397`](https://github.com/CarlitosOMG/Hibiki/commit/0e56397f65ed80361cca7f844017271432d12acf).
+The rebase preserved all 18 patches.
+[Windows Rust](https://github.com/CarlitosOMG/Hibiki/actions/runs/53104177060)
+passed on the integrated commit.
 
 [PR #5](https://github.com/CarlitosOMG/Hibiki/pull/5) recorded the completed
 0.1.0 milestone. The workspace still reports `0.1.0-dev.1` pending a separate
