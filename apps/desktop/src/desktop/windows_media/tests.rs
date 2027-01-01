@@ -31,6 +31,7 @@ fn duplicated_metadata_never_shares_a_session_id() {
             artist: String::new(),
         },
         playback: Playback::Paused,
+        controls: None,
     };
     let first = session(1);
     let old = &first;
@@ -156,6 +157,18 @@ fn exercise() -> Result<()> {
         state.pin(Some(id));
         true
     });
+    for enabled in [true, false] {
+        player.SetIsNextEnabled(enabled)?;
+        wait("next capability change on the pinned player", &|state| {
+            state.pinned().is_some()
+                && state.selected().is_some_and(|s| {
+                    s.track.title == "Hibiki track A"
+                        && s.controls
+                            .as_ref()
+                            .is_some_and(|c| c.contains(&Control::Next) == enabled)
+                })
+        });
+    }
     player.SetPlaybackStatus(MediaPlaybackStatus::Paused)?;
     wait("pause", &|state| {
         state.pinned().is_some()
@@ -168,16 +181,21 @@ fn exercise() -> Result<()> {
     other.SetIsEnabled(true)?;
     other.SetIsPlayEnabled(true)?;
     other.SetIsPauseEnabled(true)?;
+    other.SetIsNextEnabled(true)?;
     change(&other, "Hibiki other player", MediaPlaybackStatus::Playing)?;
     wait("second session", &|state| {
-        state
-            .sessions()
-            .iter()
-            .any(|s| s.track.title == "Hibiki other player")
-            && state.pinned().is_some()
-            && state
-                .selected()
-                .is_some_and(|s| s.track.title == "Hibiki track A")
+        state.sessions().iter().any(|s| {
+            s.track.title == "Hibiki other player"
+                && s.controls
+                    .as_ref()
+                    .is_some_and(|c| c.contains(&Control::Next))
+        }) && state.pinned().is_some()
+            && state.selected().is_some_and(|s| {
+                s.track.title == "Hibiki track A"
+                    && s.controls
+                        .as_ref()
+                        .is_some_and(|c| !c.contains(&Control::Next))
+            })
     });
     change(&player, "Hibiki track B", MediaPlaybackStatus::Playing)?;
     wait("new track", &|state| {

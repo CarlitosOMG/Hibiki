@@ -1,4 +1,4 @@
-use hibiki::media::{Selection, SessionId};
+use hibiki::media::{Control, Selection, SessionId};
 use windows::{
     Win32::{
         Foundation::{HWND, POINT},
@@ -33,6 +33,36 @@ impl Drop for Menu {
 fn label(text: &str) -> HSTRING {
     // Ampersands are accelerators in native menus, including in song titles.
     HSTRING::from(text.replace('&', "&&"))
+}
+
+fn reported_controls(controls: Option<&[Control]>) -> String {
+    let Some(controls) = controls else {
+        return "Controls unavailable".into();
+    };
+    if controls.is_empty() {
+        return "No controls enabled".into();
+    }
+    let labels: Vec<_> = controls
+        .iter()
+        .map(|control| match control {
+            Control::Play => "Play",
+            Control::Pause => "Pause",
+            Control::PlayPauseToggle => "Toggle play/pause",
+            Control::Stop => "Stop",
+            Control::Previous => "Previous",
+            Control::Next => "Next",
+            Control::PlaybackPosition => "Seek",
+            Control::Rewind => "Rewind",
+            Control::FastForward => "Fast forward",
+            Control::PlaybackRate => "Speed",
+            Control::Shuffle => "Shuffle",
+            Control::Repeat => "Repeat",
+            Control::Record => "Record",
+            Control::ChannelUp => "Channel up",
+            Control::ChannelDown => "Channel down",
+        })
+        .collect();
+    format!("Enabled in player: {}", labels.join(", "))
 }
 
 pub(super) fn choose(
@@ -72,6 +102,8 @@ pub(super) fn choose(
                 label(&session.label())
             ));
             AppendMenuW(menu.0, checked(Some(session.id)), choices.len(), &caption)?;
+            let summary = reported_controls(session.controls.as_deref());
+            AppendMenuW(menu.0, MF_GRAYED, 0, &HSTRING::from(summary))?;
         }
         if media.sessions().is_empty() {
             AppendMenuW(menu.0, MF_GRAYED, 0, &label(&media.caption()))?;
@@ -101,6 +133,18 @@ pub(super) fn choose(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn reported_controls_distinguish_missing_empty_and_partial_support() {
+        assert_eq!(reported_controls(None), "Controls unavailable");
+        assert_eq!(reported_controls(Some(&[])), "No controls enabled");
+        assert_eq!(
+            reported_controls(Some(&[Control::PlayPauseToggle, Control::Next])),
+            "Enabled in player: Toggle play/pause, Next"
+        );
+    }
+
     #[test]
     fn ampersands_are_literal_in_menu_items() {
         assert_eq!(
