@@ -9,12 +9,13 @@ use std::{
     thread,
 };
 
-use hibiki::media::{Playback, Session, SessionId, Snapshot, Track};
+use hibiki::media::{Control, Playback, Session, SessionId, Snapshot, Track};
 use windows::{
     Foundation::TypedEventHandler,
     Media::Control::{
         GlobalSystemMediaTransportControlsSession as Source,
         GlobalSystemMediaTransportControlsSessionManager as Manager,
+        GlobalSystemMediaTransportControlsSessionPlaybackControls as Controls,
         GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
     },
     Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
@@ -244,6 +245,7 @@ impl Watch {
                 source: text(source.SourceAppUserModelId()),
                 track: Track::default(),
                 playback: Playback::Unknown,
+                controls: None,
             },
             source,
             dirty,
@@ -263,11 +265,13 @@ impl Watch {
                 })
                 .unwrap_or_default();
         }
-        self.state.playback = match self
-            .source
-            .GetPlaybackInfo()
-            .and_then(|p| p.PlaybackStatus())
-        {
+        let info = self.source.GetPlaybackInfo();
+        self.state.controls = info
+            .as_ref()
+            .ok()
+            .and_then(|p| p.Controls().ok())
+            .and_then(|controls| enabled_controls(&controls).ok());
+        self.state.playback = match info.and_then(|p| p.PlaybackStatus()) {
             Ok(Status::Playing) => Playback::Playing,
             Ok(Status::Paused) => Playback::Paused,
             Ok(Status::Stopped) => Playback::Stopped,
@@ -277,6 +281,40 @@ impl Watch {
         };
         self.state.clone()
     }
+}
+
+fn enabled_controls(controls: &Controls) -> Result<Vec<Control>> {
+    let mut enabled = Vec::new();
+    for (control, flag) in [
+        (Control::Play, controls.IsPlayEnabled()),
+        (Control::Pause, controls.IsPauseEnabled()),
+        (
+            Control::PlayPauseToggle,
+            controls.IsPlayPauseToggleEnabled(),
+        ),
+        (Control::Stop, controls.IsStopEnabled()),
+        (Control::Previous, controls.IsPreviousEnabled()),
+        (Control::Next, controls.IsNextEnabled()),
+        (
+            Control::PlaybackPosition,
+            controls.IsPlaybackPositionEnabled(),
+        ),
+        (Control::Rewind, controls.IsRewindEnabled()),
+        (Control::FastForward, controls.IsFastForwardEnabled()),
+        (Control::PlaybackRate, controls.IsPlaybackRateEnabled()),
+        (Control::Shuffle, controls.IsShuffleEnabled()),
+        (Control::Repeat, controls.IsRepeatEnabled()),
+        (Control::Record, controls.IsRecordEnabled()),
+        (Control::ChannelUp, controls.IsChannelUpEnabled()),
+        (Control::ChannelDown, controls.IsChannelDownEnabled()),
+    ] {
+        // A disconnected session can fail partway through a read. Avoid
+        // presenting an incomplete capability list as an empty one.
+        if flag? {
+            enabled.push(control);
+        }
+    }
+    Ok(enabled)
 }
 
 fn text(field: Result<HSTRING>) -> String {

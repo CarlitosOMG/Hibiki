@@ -33,12 +33,34 @@ pub struct Track {
     pub artist: String,
 }
 
+/// Commands the provider currently advertises, independent of playback state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Control {
+    Play,
+    Pause,
+    PlayPauseToggle,
+    Stop,
+    Previous,
+    Next,
+    PlaybackPosition,
+    Rewind,
+    FastForward,
+    PlaybackRate,
+    Shuffle,
+    Repeat,
+    Record,
+    ChannelUp,
+    ChannelDown,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Session {
     pub id: SessionId,
     pub source: String,
     pub track: Track,
     pub playback: Playback,
+    /// None means Windows could not report the controls. An empty list is valid.
+    pub controls: Option<Vec<Control>>,
 }
 
 impl Session {
@@ -145,6 +167,7 @@ mod tests {
                 artist: String::new(),
             },
             playback,
+            controls: None,
         }
     }
 
