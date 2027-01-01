@@ -1,9 +1,14 @@
-# 0.4 — Player complete locally
+# 0.4 — Player complete on main
 
-`feat/player` starts at `main` (`10ba273`, PR #9). Drag the icon or
-track text to move Hibiki. The card follows F6 selection and exposes supported
-transport controls. [Placement](decisions/0006-player.md) survives a restart
-and moves the window into an available work area after a display change.
+[PR #10](https://github.com/CarlitosOMG/Hibiki/pull/10) landed on `main` at
+[`db1bf6c`](https://github.com/CarlitosOMG/Hibiki/commit/db1bf6c6b406be47325b2b85e305c2eab9a7b20c).
+The rebase preserved all eight patches.
+[Windows Rust](https://github.com/CarlitosOMG/Hibiki/actions/runs/53206836751)
+passed on that commit after integration.
+
+Drag the icon or track text to move Hibiki. The card follows F6 selection
+and exposes supported transport controls. [Placement](decisions/0006-player.md)
+survives a restart and keeps Hibiki visible after a display change.
 
 [Local checks](DEVELOPMENT.md#player-placement) passed on Windows MSVC at
 `60207ac`: format, check, Clippy, 32 automated tests, startup, version and
