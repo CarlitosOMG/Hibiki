@@ -5,7 +5,10 @@ mod windows_media;
 
 use std::time::{Duration, Instant};
 
-use hibiki::media::{Selection, Snapshot};
+use hibiki::{
+    lighting::Lighting,
+    media::{Playback, Selection, Snapshot},
+};
 use input::ClickThrough;
 use renderer::{Redraw, Renderer};
 use winit::{
@@ -40,6 +43,7 @@ pub fn run() -> Result<(), DesktopError> {
 struct Desktop {
     monitor: Option<windows_media::Monitor>,
     media: Selection,
+    lighting: Lighting,
     command_failed: bool,
     click_through: ClickThrough,
     renderer: Option<Renderer>,
@@ -55,15 +59,39 @@ fn drawable(size: PhysicalSize<u32>, occluded: bool, minimized: bool) -> bool {
 // A static scene has no next frame to recover a missed acquisition. Allow
 // one delayed retry, then wait for a new invalidation even on persistent errors.
 fn after_redraw(result: Redraw, retried: &mut bool) -> ControlFlow {
-    *retried = matches!(result, Redraw::Retry) && !*retried;
-    if *retried {
-        ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(50))
-    } else {
-        ControlFlow::Wait
+    match result {
+        Redraw::Done(next) => {
+            *retried = false;
+            next.map_or(ControlFlow::Wait, ControlFlow::WaitUntil)
+        }
+        Redraw::Retry if !*retried => {
+            *retried = true;
+            ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(50))
+        }
+        Redraw::Retry => {
+            *retried = false;
+            ControlFlow::Wait
+        }
     }
 }
 
 impl Desktop {
+    fn sync_lighting(&mut self, locked: bool) {
+        let changed = if locked {
+            self.lighting.suspend()
+        } else {
+            let playing = self
+                .media
+                .selected()
+                .is_some_and(|s| s.playback == Playback::Playing);
+            self.lighting.playback(playing, Instant::now())
+        };
+        if changed && let Some(renderer) = &self.renderer {
+            self.retried = false;
+            renderer.window.request_redraw();
+        }
+    }
+
     fn title(&self) -> String {
         format!(
             "{} | F6: media | {}{}",
@@ -127,8 +155,10 @@ impl ApplicationHandler for Desktop {
             && let Some(snapshot) = monitor.take()
         {
             let before = self.title();
+            let locked = matches!(snapshot, Snapshot::Locked);
             self.media.update(snapshot);
             self.command_failed |= monitor.take_rejection();
+            self.sync_lighting(locked);
             if before != self.title() {
                 self.update_title();
             }
@@ -189,6 +219,7 @@ impl ApplicationHandler for Desktop {
                 Ok(None) => {}
                 Err(error) => eprintln!("Could not open media menu: {error}"),
             }
+            self.sync_lighting(false);
             self.update_title();
             return;
         }
@@ -213,6 +244,10 @@ impl ApplicationHandler for Desktop {
                     window.request_redraw();
                 }
             }
+            WindowEvent::ScaleFactorChanged { .. } => {
+                self.retried = false;
+                window.request_redraw();
+            }
             WindowEvent::Resized(size) => {
                 event_loop.set_control_flow(ControlFlow::Wait);
                 self.retried = false;
@@ -221,12 +256,13 @@ impl ApplicationHandler for Desktop {
                 }
             }
             WindowEvent::RedrawRequested => {
+                event_loop.set_control_flow(ControlFlow::Wait);
                 // Read the latest physical size once for all coalesced resize events.
                 let size = window.inner_size();
                 if !drawable(size, self.occluded, window.is_minimized() == Some(true)) {
                     return;
                 }
-                match renderer.redraw(size) {
+                match renderer.redraw(size, &self.lighting) {
                     Ok(result) => {
                         event_loop.set_control_flow(after_redraw(result, &mut self.retried))
                     }
@@ -245,7 +281,10 @@ mod tests {
     #[test]
     fn a_successful_frame_or_a_second_failure_returns_to_idle() {
         let mut retried = false;
-        assert_eq!(after_redraw(Redraw::Done, &mut retried), ControlFlow::Wait);
+        assert_eq!(
+            after_redraw(Redraw::Done(None), &mut retried),
+            ControlFlow::Wait
+        );
         assert!(matches!(
             after_redraw(Redraw::Retry, &mut retried),
             ControlFlow::WaitUntil(_)
@@ -255,7 +294,25 @@ mod tests {
             after_redraw(Redraw::Retry, &mut retried),
             ControlFlow::WaitUntil(_)
         ));
-        assert_eq!(after_redraw(Redraw::Done, &mut retried), ControlFlow::Wait);
+        assert_eq!(
+            after_redraw(Redraw::Done(None), &mut retried),
+            ControlFlow::Wait
+        );
+    }
+
+    #[test]
+    fn only_transitions_schedule_another_frame() {
+        let deadline = Instant::now() + Duration::from_millis(16);
+        let mut retried = true;
+        assert_eq!(
+            after_redraw(Redraw::Done(Some(deadline)), &mut retried),
+            ControlFlow::WaitUntil(deadline)
+        );
+        assert!(!retried);
+        assert_eq!(
+            after_redraw(Redraw::Done(None), &mut retried),
+            ControlFlow::Wait
+        );
     }
 
     #[test]

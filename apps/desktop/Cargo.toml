@@ -7,7 +7,7 @@ license-file = "../../LICENSE"
 
 [target.'cfg(windows)'.dependencies]
 pollster = "1.0.3"
-wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "dx12", "wgsl"] }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 windows = { version = "0.62.2", features = [
     "Foundation",
