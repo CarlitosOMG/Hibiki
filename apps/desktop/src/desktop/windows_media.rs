@@ -23,15 +23,23 @@ use windows::{
 };
 use winit::event_loop::EventLoopProxy;
 
+mod desktop_session;
 mod transport;
 
 #[cfg(test)]
 mod tests;
 
+#[derive(Default)]
+struct Inbox {
+    locked: bool,
+    revision: u64,
+    pending: Option<Command>,
+}
+
 struct Signal {
     tx: SyncSender<()>,
     refresh: AtomicBool,
-    pending: Mutex<Option<Command>>,
+    inbox: Mutex<Inbox>,
     rejected: AtomicBool,
 }
 
@@ -40,19 +48,28 @@ impl Signal {
         Self {
             tx,
             refresh: AtomicBool::new(false),
-            pending: Mutex::new(None),
+            inbox: Mutex::default(),
             rejected: AtomicBool::new(false),
         }
+    }
+
+    fn session_changed(&self, locked: bool) {
+        let mut inbox = self.inbox.lock().unwrap();
+        inbox.locked = locked;
+        inbox.revision += 1;
+        inbox.pending = None;
+        self.refresh.store(true, Ordering::Release);
+        let _ = self.tx.try_send(());
     }
 
     // Only wakeups coalesce. A pending command cannot be overwritten by
     // another click, a provider notification or a manual refresh.
     fn submit(&self, request: Command) -> bool {
-        let mut pending = self.pending.lock().unwrap();
-        if pending.is_some() {
+        let mut inbox = self.inbox.lock().unwrap();
+        if inbox.locked || inbox.pending.is_some() {
             return false;
         }
-        *pending = Some(request);
+        inbox.pending = Some(request);
         !matches!(
             self.tx.try_send(()),
             Err(std::sync::mpsc::TrySendError::Disconnected(_))
@@ -141,7 +158,7 @@ fn observe(wake: Wake, rx: Receiver<()>, publish: impl Fn(Snapshot)) {
         }
         // Never replay an old request after manager recovery.
         if let Some(signal) = wake.upgrade() {
-            signal.pending.lock().unwrap().take();
+            signal.inbox.lock().unwrap().pending = None;
         }
         publish(Snapshot::Unavailable);
         if rx.recv().is_err() {
@@ -182,8 +199,19 @@ fn watch_sessions(
         let Some(signal) = wake.upgrade() else {
             break;
         };
+        let (locked, revision, request) = {
+            let mut inbox = signal.inbox.lock().unwrap();
+            (inbox.locked, inbox.revision, inbox.pending.take())
+        };
+        if locked {
+            drop(signal);
+            publish(Snapshot::Locked);
+            if rx.recv().is_err() {
+                break;
+            }
+            continue;
+        }
         let refresh = signal.refresh.swap(false, Ordering::AcqRel);
-        let request = signal.pending.lock().unwrap().take();
         drop(signal);
         let list = manager.GetSessions()?;
         let mut next = Vec::new();
@@ -214,14 +242,24 @@ fn watch_sessions(
                 sessions[index].instance = next[index].state.instance;
             }
         }
-        if let Some(request) = request {
-            let Some(signal) = wake.upgrade() else {
-                break;
-            };
-            if !transport::dispatch(request, &next) {
-                signal.rejected.store(true, Ordering::Release);
-            }
+        let Some(signal) = wake.upgrade() else {
+            break;
+        };
+        // A complete lock/unlock can coalesce into one wakeup while WinRT
+        // reads metadata. Discard both the stale read and its unsent command.
+        if signal.inbox.lock().unwrap().revision != revision {
+            // The watches were moved out of tracked during reconciliation.
+            // Keep their identities for the forced read on the next pass.
+            tracked = next;
+            signal.refresh.store(true, Ordering::Release);
+            continue;
         }
+        if let Some(request) = request
+            && !transport::dispatch(request, &next)
+        {
+            signal.rejected.store(true, Ordering::Release);
+        }
+        drop(signal);
         tracked = next;
         let current = manager.GetCurrentSession().ok().and_then(|source| {
             tracked

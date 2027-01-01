@@ -69,7 +69,26 @@ fn media_wakes_coalesce_without_dropping_or_replacing_a_pending_command() {
         ..request
     }));
     rx.try_recv().unwrap();
-    assert_eq!(owner.pending.lock().unwrap().take(), Some(request));
+    assert_eq!(owner.inbox.lock().unwrap().pending.take(), Some(request));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn unlock_forces_a_full_read_even_when_both_notifications_coalesce() {
+    let (tx, rx) = sync_channel(1);
+    let signal = Signal::new(tx);
+    let command = Command {
+        target: InstanceId(9),
+        control: Control::Pause,
+    };
+    assert!(signal.submit(command));
+    signal.session_changed(true);
+    assert!(!signal.submit(command));
+    signal.session_changed(false);
+    assert!(signal.refresh.load(Ordering::Acquire));
+    assert!(signal.inbox.lock().unwrap().pending.is_none());
+    assert_eq!(signal.inbox.lock().unwrap().revision, 2);
+    rx.try_recv().unwrap();
     assert!(rx.try_recv().is_err());
 }
 
