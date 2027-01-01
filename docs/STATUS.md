@@ -1,4 +1,4 @@
-# 0.3 — Edge lighting in progress
+# 0.3 — Edge lighting complete locally
 
 Local branch `feat/edge-lighting` starts at `main` (`9864ea9`, PR #7).
 F7 changes the palette and thickness or previews the effect without a player.
@@ -9,8 +9,9 @@ to a transparent client area in 500 ms.
 format, check, Clippy, 27 automated tests, startup, version and release build.
 Five window tests and the two-session fixture passed in debug and release.
 A [release probe](PERFORMANCE.md#edge-lighting) recorded zero new presentations
-over 12 s after pause and 4 s after preview expiry. Next, review the appearance
-on the target displays and confirm the milestone with the owner.
+over 12 s after pause and 4 s after preview expiry. The owner confirmed the
+appearance of the edges at multiple Windows display scales. The branch is
+ready for a pull request to `main` once the owner authorizes publication.
 
 ## 0.2 — Windows media complete on main
 
