@@ -29,12 +29,13 @@ See [measurements](PERFORMANCE.md) for the release smoke sample.
 passed in Chrome with a local silent WAV. All ten F6 rows matched Windows
 in both playing and paused states. Next and Previous stayed disabled.
 
-[Desktop recovery](DEVELOPMENT.md#desktop-lock-and-unlock) passed with native
-messages injected into Hibiki only. Two cycles with Chrome covered a pause
-during suspension, updated controls after return and removal of a closed
-player. A physical Win+L and sign-in cycle still requires the operator.
-[0.2](ROADMAP.md) stays open on `feat/windows-media` pending that check and
-owner acceptance.
+[Desktop recovery](DEVELOPMENT.md#desktop-lock-and-unlock) passed a physical Win+L
+and sign-in cycle. The same release process recovered the pinned Chrome
+session automatically. All ten menu flags matched Windows, and Pause from
+F6 changed playback in Chrome. Separate synthetic checks covered provider
+changes and removal during suspension.
+
+[0.2](ROADMAP.md) stays open on `feat/windows-media` pending owner acceptance.
 
 ## Completed on main
 
