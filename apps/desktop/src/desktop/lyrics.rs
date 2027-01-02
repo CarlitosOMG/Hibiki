@@ -505,6 +505,60 @@ mod tests {
     }
 
     #[test]
+    fn reopening_waits_for_the_original_documents_save_after_a_track_change() {
+        let mut media = Selection::default();
+        let mut lyrics = local();
+        select(&mut media, 1, "A", None);
+        lyrics.sync(&media);
+        lyrics.apply(Action::Shift(-150));
+        let tx = hold(&mut lyrics);
+        lyrics.saving = Some(SaveJob(None));
+
+        select(&mut media, 1, "B", None);
+        lyrics.sync(&media);
+        lyrics.load("test.lrc".into(), &media);
+        lyrics.apply(Action::Close);
+        lyrics.sync(&media);
+        let open = lyrics.opening.as_ref().unwrap();
+        assert_eq!(open.queued_path, Some("test.lrc".into()));
+        assert_eq!(lyrics.document.as_ref().unwrap().saved, 0);
+        assert!(lyrics.saving.is_some());
+
+        tx.send(Ok(Done::Saved(-150))).unwrap();
+        lyrics.sync(&media);
+        assert_eq!(lyrics.document.as_ref().unwrap().saved, -150);
+        assert!(lyrics.saving.is_none());
+        assert!(lyrics.opening.as_ref().unwrap().queued_path.is_none());
+        let next = hold(&mut lyrics);
+        next.send(Err("Read failed")).unwrap();
+        lyrics.sync(&media);
+        assert_eq!(lyrics.notice, Some("Read failed"));
+        select(&mut media, 1, "A", None);
+        lyrics.sync(&media);
+        assert!(lyrics.active());
+        assert_eq!(lyrics.badge(), "-150 ms");
+    }
+
+    #[test]
+    fn a_failed_save_cancels_the_waiting_open_and_keeps_the_edit() {
+        let media = Selection::default();
+        let mut lyrics = local();
+        lyrics.apply(Action::Shift(50));
+        let tx = hold(&mut lyrics);
+        lyrics.saving = Some(SaveJob(None));
+        lyrics.load("replacement.lrc".into(), &media);
+        tx.send(Err("Write failed")).unwrap();
+        lyrics.sync(&media);
+
+        assert!(lyrics.active());
+        assert!(lyrics.opening.is_none());
+        assert!(lyrics.notice.unwrap().contains("Open canceled"));
+        let original = lyrics.document.unwrap();
+        assert_eq!(original.path, PathBuf::from("test.lrc"));
+        assert_eq!((original.saved, original.adjustment), (0, 50));
+    }
+
+    #[test]
     fn changes_lines_at_deadlines_and_resolves_paused_seeks_immediately() {
         let now = Instant::now();
         let mut lyrics = local();
