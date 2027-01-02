@@ -7,9 +7,12 @@ use std::{
         mpsc::{Receiver, SyncSender, sync_channel},
     },
     thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use hibiki::media::{Command, Control, InstanceId, Playback, Session, SessionId, Snapshot, Track};
+use hibiki::media::{
+    Command, Control, InstanceId, Playback, Reading, Session, SessionId, Snapshot, Timeline, Track,
+};
 use windows::{
     Foundation::TypedEventHandler,
     Media::Control::{
@@ -329,6 +332,18 @@ impl Watch {
         events.0.push(Box::new(move || {
             let _ = owner.RemovePlaybackInfoChanged(token);
         }));
+        // Some providers cannot expose timing. Keep their metadata and commands.
+        let tx = wake.clone();
+        if let Ok(token) = source.TimelinePropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            notify(&tx);
+            Ok(())
+        })) {
+            let owner = source.clone();
+            events.0.push(Box::new(move || {
+                let _ = owner.RemoveTimelinePropertiesChanged(token);
+            }));
+        }
+
         Ok(Self {
             state: Session {
                 id,
@@ -336,6 +351,7 @@ impl Watch {
                 source: text(source.SourceAppUserModelId()),
                 track: Track::default(),
                 playback: Playback::Unknown,
+                timeline: None,
                 controls: None,
             },
             endpoint: source.clone(),
@@ -366,7 +382,7 @@ impl Watch {
 
     fn read(&mut self, refresh: bool) -> Session {
         if self.dirty.swap(false, Ordering::AcqRel) || refresh {
-            self.state.track = self
+            let track = self
                 .source
                 .TryGetMediaPropertiesAsync()
                 .and_then(|op| op.join())
@@ -375,6 +391,10 @@ impl Watch {
                     artist: text(p.Artist()),
                 })
                 .unwrap_or_default();
+            if track != self.state.track {
+                self.state.timeline = None;
+                self.state.track = track;
+            }
         }
         let info = self.source.GetPlaybackInfo();
         self.state.controls = info
@@ -382,6 +402,11 @@ impl Watch {
             .ok()
             .and_then(|p| p.Controls().ok())
             .and_then(|controls| enabled_controls(&controls).ok());
+        let rate = info
+            .as_ref()
+            .ok()
+            .and_then(|i| i.PlaybackRate().ok()?.Value().ok())
+            .unwrap_or(1.0);
         self.state.playback = match info.and_then(|p| p.PlaybackStatus()) {
             Ok(Status::Playing) => Playback::Playing,
             Ok(Status::Paused) => Playback::Paused,
@@ -390,7 +415,43 @@ impl Watch {
             Ok(Status::Opened) => Playback::Opened,
             _ => Playback::Unknown,
         };
+        self.state.timeline = self.timeline(rate);
         self.state.clone()
+    }
+
+    fn timeline(&self, rate: f64) -> Option<Timeline> {
+        let speed = match self.state.playback {
+            Playback::Playing => rate,
+            Playback::Paused => 0.0,
+            _ => return None,
+        };
+        let value = self.source.GetTimelineProperties().ok()?;
+        let start = value.StartTime().ok()?.Duration;
+        let position = value.Position().ok()?.Duration.checked_sub(start)?;
+        let end = value.EndTime().ok()?.Duration.checked_sub(start)?;
+        let revision = value.LastUpdatedTime().ok()?.UniversalTime;
+        if position < 0 || (end <= 0 && position == 0) {
+            return None;
+        }
+        // Both TimeSpan and DateTime count 100 ns ticks. DateTime uses the
+        // 1601 epoch. Convert wall time only at receipt, then use Instant.
+        let now = Instant::now();
+        let age = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .saturating_add(Duration::from_secs(11_644_473_600))
+            .saturating_sub(Duration::from_nanos((revision as u64).saturating_mul(100)));
+        let age = if revision <= 0 || speed == 0.0 {
+            Duration::ZERO
+        } else {
+            age
+        };
+        let reading = Reading {
+            position: position / 10_000,
+            end: (end > 0).then_some(end / 10_000),
+            revision,
+        };
+        Timeline::sample(self.state.timeline, reading, now, age, speed)
     }
 }
 

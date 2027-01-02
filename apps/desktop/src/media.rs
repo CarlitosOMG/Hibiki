@@ -1,5 +1,8 @@
 //! Owned presentation data. Windows handles stay with the media worker.
 
+mod timeline;
+pub use timeline::{Reading, Timeline};
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionId(pub u64);
 
@@ -90,6 +93,7 @@ pub struct Session {
     pub source: String,
     pub track: Track,
     pub playback: Playback,
+    pub timeline: Option<Timeline>,
     /// None means Windows could not report the controls. An empty list is valid.
     pub controls: Option<Vec<Control>>,
 }
@@ -235,6 +239,7 @@ mod tests {
                 artist: String::new(),
             },
             playback,
+            timeline: None,
             controls: None,
         }
     }

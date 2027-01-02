@@ -119,6 +119,7 @@ mod tests {
                 artist: "Artist".into(),
             },
             playback,
+            timeline: None,
             controls: Some(controls),
         };
         let catalog = |current| Snapshot::Ready {

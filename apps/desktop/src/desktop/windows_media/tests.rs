@@ -36,6 +36,7 @@ fn duplicated_metadata_never_shares_a_session_id() {
             artist: String::new(),
         },
         playback: Playback::Paused,
+        timeline: None,
         controls: None,
     };
     let first = session(1);
@@ -239,6 +240,28 @@ fn exercise() -> Result<()> {
                 .selected()
                 .is_some_and(|s| s.playback == Playback::Paused)
     });
+    // Publish only position changes. No incidental metadata or playback event
+    // should be needed to move the selected lyrics in either direction.
+    let timing = windows::Media::SystemMediaTransportControlsTimelineProperties::new()?;
+    let seconds = |n| windows::Foundation::TimeSpan {
+        Duration: n * 10_000_000_i64,
+    };
+    timing.SetStartTime(seconds(0))?;
+    timing.SetMinSeekTime(seconds(0))?;
+    timing.SetEndTime(seconds(90))?;
+    timing.SetMaxSeekTime(seconds(90))?;
+    for position in [2_i64, 42, 6] {
+        timing.SetPosition(seconds(position))?;
+        player.UpdateTimelineProperties(&timing)?;
+        catalog.wait("paused timeline seek", &|state| {
+            state.selected().is_some_and(|s| {
+                s.track.title == "Hibiki track A"
+                    && s.timeline
+                        .is_some_and(|clock| clock.position_ms(Instant::now()) == position * 1000)
+            })
+        });
+    }
+
     let other_window = Publisher::open()?;
     let other = other_window.controls()?;
     other.SetIsEnabled(true)?;
