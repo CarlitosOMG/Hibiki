@@ -1,4 +1,21 @@
-# 0.4 — Player complete on main
+# 0.5 — Local lyrics in progress
+
+Branch `feat/lyrics` starts at `c4c9f1d` on main after PR #11.
+[Open a local LRC](../README.md#local-lyrics) with F9, file drop or `--lrc`.
+The highlighted line follows the selected Windows timeline. Save a signed
+adjustment per file with F9.
+
+[Windows checks](DEVELOPMENT.md#local-lyrics) passed at `1e3259e` on stable
+MSVC. Format, check, strict Clippy, 46 automated tests, version, startup and
+release build passed. Eight window tests and the silent WinRT fixture passed
+in debug and release. The fixture verified paused seeks from 2 to 42 to 6 s.
+A separate window probe checked highlighted lines, timed transitions and
+[idle behavior](PERFORMANCE.md#local-lyrics).
+
+Next, check seek notifications and offset recall with the owner's usual
+Windows player. Providers without a usable position show a static preview.
+
+## 0.4 — Player complete on main
 
 [PR #10](https://github.com/CarlitosOMG/Hibiki/pull/10) landed on `main` at
 [`db1bf6c`](https://github.com/CarlitosOMG/Hibiki/commit/db1bf6c6b406be47325b2b85e305c2eab9a7b20c).
