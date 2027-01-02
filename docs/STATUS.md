@@ -1,4 +1,4 @@
-# 0.5 — Local lyrics in progress
+# 0.5 — Local lyrics complete locally
 
 Branch `feat/lyrics` starts at `c4c9f1d` on main after PR #11.
 [Open a local LRC](../README.md#local-lyrics) with F9, file drop or `--lrc`.
@@ -12,8 +12,10 @@ in debug and release. The fixture verified paused seeks from 2 to 42 to 6 s.
 A separate window probe checked highlighted lines, timed transitions and
 [idle behavior](PERFORMANCE.md#local-lyrics).
 
-Next, check seek notifications and offset recall with the owner's usual
-Windows player. Providers without a usable position show a static preview.
+The owner verified the offset and confirmed that lyrics stayed in sync
+when seeking forward, seeking backward and pausing in their usual player.
+The window test confirmed that reopening the LRC restores the saved offset.
+Providers without a usable position show a static preview.
 
 ## 0.4 — Player complete on main
 

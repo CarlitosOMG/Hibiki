@@ -9,7 +9,7 @@ Targets are acceptance gates, not release dates. Only mark shipped after testing
 | 0.2 | Windows media ([complete](STATUS.md)) | Select a session, reflect pause/track changes, disable unsupported controls |
 | 0.3 | Edge lighting ([complete on main](STATUS.md)) | Adjust palette and thickness, stop frames after fade-out |
 | 0.4 | Player ([complete on main](STATUS.md)) | Drag, persist placement, recover after unplugging a display |
-| 0.5 | Local lyrics ([in progress](STATUS.md)) | Load local LRC, seek both ways and save offsets |
+| 0.5 | Local lyrics ([complete locally](STATUS.md)) | Load local LRC, seek both ways and save offsets |
 | 0.6 | Styles | Preview bundled styles offline, test Japanese fallback and untimed lines |
 | 0.7 | Audio effects | Process authorized local input in memory, stop workers on disable |
 | 0.8 | Wallpaper | Restore previous desktop after disable or recovery |
