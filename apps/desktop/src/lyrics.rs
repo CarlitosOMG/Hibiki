@@ -1,4 +1,6 @@
 //! Local, line-timed LRC. Positive offsets advance the words relative to audio.
+pub mod file;
+
 use std::sync::Arc;
 
 const MAX_STAMPS: usize = 16_384;
