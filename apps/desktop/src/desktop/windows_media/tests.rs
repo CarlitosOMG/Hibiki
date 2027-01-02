@@ -250,7 +250,8 @@ fn exercise() -> Result<()> {
     timing.SetMinSeekTime(seconds(0))?;
     timing.SetEndTime(seconds(90))?;
     timing.SetMaxSeekTime(seconds(90))?;
-    for position in [2_i64, 42, 6] {
+    let sheet = hibiki::lyrics::Lyrics::parse("[00:00]a\n[00:05]b\n[00:30]c").unwrap();
+    for (position, expected) in [(2_i64, "a"), (42, "c"), (6, "b")] {
         timing.SetPosition(seconds(position))?;
         player.UpdateTimelineProperties(&timing)?;
         catalog.wait("paused timeline seek", &|state| {
@@ -260,6 +261,11 @@ fn exercise() -> Result<()> {
                         .is_some_and(|clock| clock.position_ms(Instant::now()) == position * 1000)
             })
         });
+        let clock = catalog.selection.selected().unwrap().timeline.unwrap();
+        assert_eq!(
+            sheet.at(clock.position_ms(Instant::now()), 0).current,
+            expected
+        );
     }
 
     let other_window = Publisher::open()?;
