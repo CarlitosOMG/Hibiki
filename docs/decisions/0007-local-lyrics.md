@@ -11,6 +11,18 @@ Bind the document to the selected Windows session instance and track at
 open, or to the first selection if none exists yet. Hide it on a mismatch
 or desktop lock. Matching title and artist alone cannot distinguish players.
 
+Keep one file operation in flight and one waiting path. F9 and file drops
+replace the waiting path with the most recent choice. The UI first applies
+the latest Windows snapshot, then checks the request's session and track,
+then consumes the worker reply. Closing lyrics, locking Windows or losing the
+binding invalidates the request. Let a started read finish off the UI thread
+and discard its result, including any error. A later return to the same track
+can reveal an installed document but cannot revive an invalidated read.
+
+Finish an explicit save against its original document before starting the
+waiting read. This also orders a reopen of the same file after the write.
+On save failure, cancel the waiting open, keep the edit and report it in F9.
+
 Use the provider's position relative to its start time. Account for sample
 age once while playing, then advance a monotonic anchor at the reported
 rate. Keep a paused sample fixed. A fresh timeline reading replaces the
