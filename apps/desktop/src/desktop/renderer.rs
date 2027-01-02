@@ -13,7 +13,7 @@ use hibiki::{
 use wgpu::{CompositeAlphaMode, CurrentSurfaceTexture as Frame};
 use winit::{dpi::PhysicalSize, window::Window};
 
-use super::{DesktopError, player::Card};
+use super::{DesktopError, lyrics::Local, player::Card};
 use panel::Panel;
 
 pub(super) struct Renderer {
@@ -89,6 +89,7 @@ impl Renderer {
         lighting: &Lighting,
         player: &Player,
         hover: Option<Hit>,
+        lyrics: &Local,
     ) -> Result<Redraw, DesktopError> {
         if self.configured != Some(size) {
             self.configure(size)?;
@@ -113,6 +114,7 @@ impl Renderer {
             Frame::Occluded => return Ok(Redraw::Done(None)),
             Frame::Validation => return Err("Failed to acquire a valid surface texture".into()),
         };
+        let (caption, change) = lyrics.view(Instant::now());
         if let Some(panel) = &mut self.panel {
             panel.prepare(
                 &self.device,
@@ -121,10 +123,17 @@ impl Renderer {
                 player,
                 hover,
             )?;
+            panel.prepare_lyrics(
+                &self.device,
+                &self.queue,
+                size,
+                self.window.scale_factor(),
+                caption,
+            )?;
         }
         let (level, next) = lighting.sample(Instant::now());
         self.present(frame, size, lighting, level);
-        Ok(Redraw::Done(next))
+        Ok(Redraw::Done(next.into_iter().chain(change).min()))
     }
 
     fn present(

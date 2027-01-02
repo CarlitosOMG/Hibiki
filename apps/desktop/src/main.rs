@@ -5,17 +5,21 @@ mod desktop;
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
-    if let Some(arg) = args.next() {
-        if (arg == "--version" || arg == "-V") && args.next().is_none() {
+    let lyrics = match (args.next(), args.next(), args.next()) {
+        (None, None, None) => None,
+        (Some(flag), Some(path), None) if flag == "--lrc" => Some(std::path::PathBuf::from(path)),
+        (Some(arg), None, None) if arg == "--version" || arg == "-V" => {
             println!("Hibiki {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
-        eprintln!("Usage: hibiki [--version | -V]");
-        return ExitCode::from(2);
-    }
+        _ => {
+            eprintln!("Usage: hibiki [--version | -V | --lrc FILE]");
+            return ExitCode::from(2);
+        }
+    };
 
     #[cfg(windows)]
-    match desktop::run() {
+    match desktop::run(lyrics) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Failed to start Hibiki: {error}");
@@ -25,6 +29,7 @@ fn main() -> ExitCode {
 
     #[cfg(not(windows))]
     {
+        drop(lyrics);
         eprintln!("The desktop window requires Windows.");
         ExitCode::FAILURE
     }

@@ -173,6 +173,10 @@ impl Selection {
         })
     }
 
+    pub fn locked(&self) -> bool {
+        matches!(self.snapshot, Snapshot::Locked)
+    }
+
     pub fn sessions(&self) -> &[Session] {
         match &self.snapshot {
             Snapshot::Ready { sessions, .. } => sessions,
