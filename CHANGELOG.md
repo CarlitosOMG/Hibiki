@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added local LRC lyrics with line highlighting after forward and backward
+  seeks in the selected player. Use F9 to open a file, adjust timing and
+  save the correction beside the original. Drop a file or use `--lrc FILE`
+  to load it directly.
+
 - Added a draggable player card for the selected Windows session. It remembers
   its position across restarts and returns to a visible work area when a
   display disappears. Use the dots to open the session menu.

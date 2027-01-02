@@ -34,8 +34,12 @@ players. Live handles keep their subscriptions. A lost pin falls back to
 automatic selection and a metadata-only replacement needs confirmation.
 Destroying the window removes the registration and releases its weak sender.
 
-Future timing consumers should estimate position from a monotonic clock and
-reset on pause, seek or track change. Discard stale artwork by track generation.
+The media worker reads Windows timeline changes and publishes a
+[monotonic clock](../apps/desktop/src/media/timeline.rs) for each session.
+The [local lyrics controller](../apps/desktop/src/desktop/lyrics.rs) binds
+the file to one session and track. It resolves the visible lines from the
+absolute position and supplies the next line deadline to the renderer.
+See [ADR 7](decisions/0007-local-lyrics.md) for seeks and offset storage.
 
 The [Windows desktop handler](../apps/desktop/src/desktop.rs) creates one
 hidden window on resume and shows it once the DX12 device is ready. Version
@@ -56,9 +60,9 @@ See [ADR 6](decisions/0006-player.md) for hit testing and display recovery.
 Keep disk, network and audio processing off the event loop.
 
 The [lighting model](../apps/desktop/src/lighting.rs) supplies opacity and
-an optional wakeup time. The event loop uses `WaitUntil` while fading or
-waiting for a preview to expire. After the final fade frame or a steady glow,
-it returns to `Wait`. A desktop lock cancels the effect immediately.
+an optional wakeup time. The event loop uses `WaitUntil` for the earliest
+lighting or lyrics deadline. With neither pending it returns to `Wait`.
+Locking the desktop clears both effects.
 
 A timeout, outdated configuration or
 lost surface gets one delayed retry. Invalidate outdated sizes and recreate a

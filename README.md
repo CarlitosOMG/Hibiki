@@ -4,10 +4,37 @@ A Windows-first desktop companion for music, built in native Rust.
 The goal is a customizable player, animated lyrics, lighting and wallpapers
 with built-in styles and optional community themes.
 
-**0.4 Player complete locally.** Run `cargo run --locked -p hibiki`
+**0.5 Local lyrics in progress.** Run `cargo run --locked -p hibiki`
 on Windows to open the player over a transparent background. Close it with
 the title bar or Alt+F4 while focused.
 Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
+
+### Local lyrics
+
+1. Start the track in a Windows media player and select it with **F6**.
+   Focus Hibiki and press **F9 → Open local LRC…** or drop a `.lrc` file
+   on the window. You can also start with a file in PowerShell.
+
+   ~~~powershell
+   cargo run --release --locked -p hibiki -- --lrc 'C:\Music\track.lrc'
+   ~~~
+
+2. Seek forward or backward in the player. Hibiki highlights the current
+   line, including after a seek while paused. **Waiting for media position**
+   shows a static preview until the player reports a usable timeline.
+   A session or track change hides the lyrics. Return to the original track
+   in that session or open a file for the new track.
+3. With Hibiki focused, press **Left** to show lines 50 ms earlier or
+   **Right** to show them 50 ms later. **F9** also offers 500 ms steps.
+   The adjustment adds to the file's `[offset:…]` in milliseconds.
+4. An asterisk marks unsaved changes. Choose **F9 → Save adjustment** to
+   write `track.lrc.hibiki-offset` beside `track.lrc`. Reopening the LRC
+   restores that value. To remove the correction, reset it and save again.
+   Closing or replacing the file discards unsaved changes.
+
+Use a local UTF-8 file or UTF-16 with a byte order mark, up to 1 MiB.
+Each timed line starts with a timestamp such as `[00:12.50]`. Multiple
+timestamps can share one line. A timed blank line clears the highlight.
 
 ### Player
 

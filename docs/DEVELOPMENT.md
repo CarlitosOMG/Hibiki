@@ -68,6 +68,38 @@ restore, exit and shortcut release. It posts `WM_HOTKEY` to the child thread
 to avoid injecting global keystrokes. Complete the physical shortcut and
 editor click checks above on an interactive desktop.
 
+### Local lyrics
+
+The ignored [media fixture](../apps/desktop/src/desktop/windows_media/tests.rs)
+publishes paused positions of 2, 42 and 6 seconds. It checks the cue selected
+from each Windows snapshot. The ignored [window suite](../apps/desktop/tests/window.rs)
+opens a Unicode path with `--lrc`, adjusts timing with both arrows, saves
+through F9 and reopens the file in a new process. It checks the original bytes
+after each save. Run both suites in debug and release as described below.
+
+For an end-to-end check, use a local silent test file at least 50 seconds
+long in a player that reports its position to Windows. Save these labels
+as UTF-8 in a temporary `timing.lrc` in a writable folder.
+
+~~~text
+[00:00.00]A
+[00:05.00]B
+[00:30.00]C
+[00:45.00]
+~~~
+
+1. Select the player with F6. Open the file with F9. Pause at 2 s, seek to
+   42 s, then back to 6 s. Expect A, C and B in that order. Resume at 4 s
+   and watch A change to B at 5 s. Check the blank cue at 45 s.
+2. Pause at 4.8 s. In Hibiki choose **Earlier 500 ms**. Expect B immediately.
+   Press Right once. Save the +450 ms adjustment, quit and reopen the same
+   file by dropping it on the window. Verify +450 ms and the same highlight.
+   Reset, save and reopen. Expect 0 ms and A.
+3. Select another session or change the track. Check that the previous text
+   disappears. Reopen the file for the new track. If Windows supplies no
+   position, expect a stationary preview and **Waiting for media position**.
+   Check the F9 status after a failed read or a save in a read-only folder.
+
 ### Player placement
 
 Run the ignored window suite in both profiles. Each child uses isolated

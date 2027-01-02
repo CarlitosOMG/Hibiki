@@ -163,3 +163,14 @@ stayed at 1,156.25 ms, handles stayed at 375 and private bytes went from
 121,815,040 to 108,142,592. The window responded and exited with code 0.
 These short samples cover idle behavior only. Sustained resizing and physical
 monitor removal still need measurements under the reference protocol.
+
+## Local lyrics
+
+A local Windows release probe on `feat/lyrics` used a silent WinRT session
+and a timed test file. With the visible window still and the fade complete,
+process CPU time advanced by 0 ms at counter resolution during each of two
+10 s samples. One ran while paused and the other while playing past the
+last cue. Each started and ended with 12 GDI objects. These short samples
+cover this machine only. For a repeat, use the [timing fixture](DEVELOPMENT.md#local-lyrics)
+and compare process CPU time and GDI object counts before and after each
+interval. Keep player updates, input and window movement out of the sample.
