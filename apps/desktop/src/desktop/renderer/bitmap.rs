@@ -243,12 +243,7 @@ impl Bitmap {
             self.text(text, rect, px(font), weight, color, DT_CENTER);
         };
         if compact {
-            let visible = if caption.current.is_empty() {
-                &caption.next
-            } else {
-                &caption.current
-            };
-            row(visible, 0, 84, 39, FW_SEMIBOLD, MINT);
+            row(&caption.current, 0, 84, 39, FW_SEMIBOLD, MINT);
         } else {
             row(&caption.heading, 5, 25, 12, FW_NORMAL, QUIET);
             row(&caption.current, 25, 57, 21, FW_SEMIBOLD, MINT);
@@ -296,5 +291,17 @@ mod tests {
             let pixels = bitmap.lyrics(&caption, false).unwrap();
             assert_eq!(pixels.len(), 456 * 84 * 4);
         }
+
+        // In a one-line window a future cue must never look active.
+        let mut gap = Caption {
+            heading: String::new(),
+            current: String::new(),
+            next: String::new(),
+        };
+        let blank = bitmap.lyrics(&gap, true).unwrap().to_vec();
+        gap.next = "Upcoming".into();
+        assert_eq!(bitmap.lyrics(&gap, true).unwrap(), blank);
+        gap.current = gap.next.clone();
+        assert_ne!(bitmap.lyrics(&gap, true).unwrap(), blank);
     }
 }
