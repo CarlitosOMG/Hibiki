@@ -9,7 +9,7 @@ use windows_sys::{
     w,
 };
 
-use super::super::player::Card;
+use super::super::{lyrics::Caption, player::Card};
 use hibiki::player::{Hit, Player};
 
 // COLORREF uses BGR byte order.
@@ -87,19 +87,28 @@ impl Bitmap {
 
     fn label(&self, text: &str, y: i32, height: i32, weight: u32, color: u32) {
         let px = |n| self.card.px(n);
-        let mut rect = RECT {
+        let rect = RECT {
             left: px(77),
             top: px(y),
             right: self.card.center(Hit::Previous) - px(25),
             bottom: px(y + height + 9),
         };
-        // The media worker bounds each field before the snapshot reaches the UI.
+        self.text(text, rect, px(height), weight, color, DT_LEFT);
+    }
+
+    fn text(&self, text: &str, mut rect: RECT, height: i32, weight: u32, color: u32, align: u32) {
+        // An empty Vec has a dangling sentinel, not a pointer to UTF-16
+        // storage. Blank instrumental cues and the final preview are valid.
+        if text.is_empty() {
+            return;
+        }
+        // Both the media worker and local parser bound the input length.
         let units: Vec<_> = text.encode_utf16().collect();
         // SAFETY: DrawTextW reads the given UTF-16 count with DT_MODIFYSTRING
         // unset. Restore the previous font before releasing our owned HFONT.
         unsafe {
             let font = CreateFontW(
-                -px(height),
+                -height,
                 0,
                 0,
                 0,
@@ -125,7 +134,7 @@ impl Bitmap {
                     units.as_ptr(),
                     units.len() as i32,
                     &mut rect,
-                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX,
+                    DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX | align,
                 );
                 SelectObject(self.dc, previous);
             }
@@ -217,6 +226,39 @@ impl Bitmap {
                 Hit::Drag => unreachable!(),
             }
         }
+        self.pixels()
+    }
+
+    pub fn lyrics(&mut self, caption: &Caption, compact: bool) -> io::Result<&[u8]> {
+        let card = self.card;
+        let px = |n| card.px(n);
+        self.block([0, 0, card.width as i32, card.height as i32], 0, INK);
+        let row = |text: &str, top, bottom, font, weight, color| {
+            let rect = RECT {
+                left: px(20),
+                top: px(top),
+                right: card.width as i32 - px(20),
+                bottom: px(bottom),
+            };
+            self.text(text, rect, px(font), weight, color, DT_CENTER);
+        };
+        if compact {
+            let visible = if caption.current.is_empty() {
+                &caption.next
+            } else {
+                &caption.current
+            };
+            row(visible, 0, 84, 39, FW_SEMIBOLD, MINT);
+        } else {
+            row(&caption.heading, 5, 25, 12, FW_NORMAL, QUIET);
+            row(&caption.current, 25, 57, 21, FW_SEMIBOLD, MINT);
+            row(&caption.next, 57, 79, 14, FW_NORMAL, WHITE);
+        }
+        self.pixels()
+    }
+
+    fn pixels(&self) -> io::Result<&[u8]> {
+        let c = self.card;
         // SAFETY: The memory DC and bitmap are private to this thread. Flush
         // batched writes before lending bytes, and prevent drawing until the
         // caller finishes uploading the top-down BGRX image.
@@ -228,6 +270,31 @@ impl Bitmap {
                 self.bits,
                 (c.width * c.height * 4) as usize,
             ))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_cues_and_the_last_line_render_without_a_following_label() {
+        let card = Card {
+            x: 0,
+            y: 0,
+            width: 456,
+            height: 84,
+        };
+        let mut bitmap = Bitmap::new(card).unwrap();
+        for current in ["", "End"] {
+            let caption = Caption {
+                heading: String::new(),
+                current: current.into(),
+                next: String::new(),
+            };
+            let pixels = bitmap.lyrics(&caption, false).unwrap();
+            assert_eq!(pixels.len(), 456 * 84 * 4);
         }
     }
 }

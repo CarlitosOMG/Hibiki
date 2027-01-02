@@ -19,7 +19,12 @@ fn version_flags_print_the_workspace_version_and_exit() {
 
 #[test]
 fn invalid_arguments_exit_with_usage() {
-    for args in [vec!["--unknown"], vec!["--version", "extra"]] {
+    for args in [
+        vec!["--unknown"],
+        vec!["--version", "extra"],
+        vec!["--lrc"],
+        vec!["--lrc", "a.lrc", "b.lrc"],
+    ] {
         let output = Command::new(env!("CARGO_BIN_EXE_hibiki"))
             .args(args)
             .output()

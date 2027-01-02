@@ -1,5 +1,6 @@
 mod edge_menu;
 mod input;
+mod lyrics;
 mod media_menu;
 mod placement;
 mod player;
@@ -28,7 +29,7 @@ use winit::{
 
 type DesktopError = Box<dyn std::error::Error>;
 
-pub fn run() -> Result<(), DesktopError> {
+pub fn run(path: Option<std::path::PathBuf>) -> Result<(), DesktopError> {
     let mut app = Desktop {
         placement: placement::Placement::load(),
         ..Desktop::default()
@@ -44,6 +45,10 @@ pub fn run() -> Result<(), DesktopError> {
     }
 
     app.player = Player::from_selection(&app.media, false);
+    app.lyrics.install(event_loop.create_proxy());
+    if let Some(path) = path {
+        app.lyrics.load(path, &app.media);
+    }
     event_loop.run_app(&mut app)?;
     app.error.map_or(Ok(()), Err)
 }
@@ -56,6 +61,7 @@ struct Desktop {
     monitor: Option<windows_media::Monitor>,
     media: Selection,
     lighting: Lighting,
+    lyrics: lyrics::Local,
     command_failed: bool,
     click_through: ClickThrough,
     renderer: Option<Renderer>,
@@ -103,6 +109,16 @@ impl Desktop {
         }
     }
 
+    fn sync_lyrics(&mut self, dirty: bool) {
+        if (self.lyrics.sync(&self.media) || dirty)
+            && let Some(renderer) = &self.renderer
+        {
+            renderer.window.set_title(&self.title());
+            self.retried = false;
+            renderer.window.request_redraw();
+        }
+    }
+
     fn sync_lighting(&mut self, locked: bool) {
         let changed = if locked {
             self.lighting.suspend()
@@ -121,8 +137,9 @@ impl Desktop {
 
     fn title(&self) -> String {
         format!(
-            "{} | F6: media | F7: edges | {}{}",
+            "{} | F6: media | F7: edges | LRC: {} | {}{}",
             self.click_through.title(),
+            self.lyrics.badge(),
             if self.command_failed {
                 "Command failed · "
             } else {
@@ -192,6 +209,7 @@ impl ApplicationHandler for Desktop {
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
+        let finished = self.lyrics.receive();
         if let Some(monitor) = &self.monitor
             && let Some(snapshot) = monitor.take()
         {
@@ -205,6 +223,7 @@ impl ApplicationHandler for Desktop {
                 self.update_title();
             }
         }
+        self.sync_lyrics(finished);
     }
 
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {
@@ -282,12 +301,17 @@ impl ApplicationHandler for Desktop {
                 Err(error) => eprintln!("Could not open media menu: {error}"),
             }
             self.sync_lighting(false);
+            self.sync_lyrics(false);
             self.update_title();
             self.update_player();
             return;
         }
 
         match event {
+            WindowEvent::DroppedFile(path) if self.click_through.interactive() => {
+                self.lyrics.load(path, &self.media);
+                self.sync_lyrics(true);
+            }
             WindowEvent::ModifiersChanged(_) | WindowEvent::KeyboardInput { .. } => {
                 let before = self.click_through.title();
                 self.click_through.handle_event(window, &event);
@@ -334,7 +358,13 @@ impl ApplicationHandler for Desktop {
                 if !drawable(size, self.occluded, window.is_minimized() == Some(true)) {
                     return;
                 }
-                match renderer.redraw(size, &self.lighting, &self.player, self.pointer.hover) {
+                match renderer.redraw(
+                    size,
+                    &self.lighting,
+                    &self.player,
+                    self.pointer.hover,
+                    &self.lyrics,
+                ) {
                     Ok(result) => {
                         event_loop.set_control_flow(after_redraw(result, &mut self.retried))
                     }
