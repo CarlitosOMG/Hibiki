@@ -216,7 +216,6 @@ impl ApplicationHandler for Desktop {
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, _: ()) {
-        let finished = self.lyrics.receive();
         if let Some(monitor) = &self.monitor
             && let Some(snapshot) = monitor.take()
         {
@@ -230,7 +229,7 @@ impl ApplicationHandler for Desktop {
                 self.update_title();
             }
         }
-        self.sync_lyrics(finished);
+        self.sync_lyrics(false);
     }
 
     fn about_to_wait(&mut self, _: &ActiveEventLoop) {

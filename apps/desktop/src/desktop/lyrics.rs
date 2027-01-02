@@ -45,8 +45,15 @@ impl Binding {
     }
 }
 
+// Only the latest open can commit. Taking the path starts its read;
+// replacing this slot while busy queues one successor behind the worker.
+struct Open {
+    owner: Option<Binding>,
+    queued_path: Option<PathBuf>,
+}
+
 enum Done {
-    Loaded(Document, Option<Binding>),
+    Loaded(Document),
     Saved(i64),
 }
 
@@ -60,6 +67,7 @@ pub(super) struct Local {
     hidden: bool,
     notice: Option<&'static str>,
     pending: Option<Receiver<Reply>>,
+    opening: Option<Open>,
     saving: Option<SaveJob>,
     proxy: Option<EventLoopProxy<()>>,
 }
@@ -120,21 +128,37 @@ impl Local {
             }
             self.pending = Some(rx);
         } else {
+            self.opening = None;
             self.notice = Some("Cannot start lyrics worker");
         }
     }
 
     pub fn load(&mut self, path: PathBuf, media: &Selection) {
-        if self.pending.is_some() || media.locked() {
+        if media.locked() {
             return;
         }
-        let owner = media.selected().map(Binding::from);
-        self.start(false, move || {
-            storage::load(path).map(|file| Done::Loaded(file, owner))
+        self.opening = Some(Open {
+            owner: media.selected().map(Binding::from),
+            queued_path: Some(path),
         });
+        if self.pending.is_none() {
+            self.start_open();
+        } else {
+            self.notice = Some("Latest LRC queued…");
+        }
     }
 
-    pub fn receive(&mut self) -> bool {
+    fn start_open(&mut self) {
+        if let Some(path) = self
+            .opening
+            .as_mut()
+            .and_then(|open| open.queued_path.take())
+        {
+            self.start(false, move || storage::load(path).map(Done::Loaded));
+        }
+    }
+
+    fn receive(&mut self) -> bool {
         let Some(rx) = &self.pending else {
             return false;
         };
@@ -144,11 +168,21 @@ impl Local {
             Err(mpsc::TryRecvError::Disconnected) => Err("Lyrics worker stopped"),
         };
         self.pending = None;
-        self.saving = None;
+        let saving = self.saving.take().is_some();
+        if !saving {
+            let Some(open) = &self.opening else {
+                return true; // Canceled by Close, lock or selection change.
+            };
+            if open.queued_path.is_some() {
+                // A newer open supersedes both success and failure.
+                self.start_open();
+                return true;
+            }
+        }
         self.notice = match result {
-            Ok(Done::Loaded(file, owner)) => {
+            Ok(Done::Loaded(file)) => {
                 self.document = Some(file);
-                self.owner = owner;
+                self.owner = self.opening.take().and_then(|open| open.owner);
                 None
             }
             Ok(Done::Saved(value)) => {
@@ -157,18 +191,45 @@ impl Local {
                 }
                 Some("Adjustment saved")
             }
-            Err(error) => Some(error),
+            Err(error) => {
+                // A failed save must leave the unsaved document available.
+                let canceled = self.opening.take();
+                if saving && canceled.is_some() {
+                    Some("Save failed · Open canceled · Retry saving")
+                } else {
+                    Some(error)
+                }
+            }
         };
+        self.start_open();
         true
     }
 
-    /// Bind an early load once, then never display this file on a different
-    /// session or track. Suppress even previews when the desktop is locked.
+    /// Bind early opens to the first selection. A mismatch cancels pending
+    /// opens but only hides a document that was already installed.
     pub fn sync(&mut self, media: &Selection) -> bool {
-        if self.document.is_none() && self.notice.is_none() {
-            return false;
-        }
         let selected = media.selected();
+        // Invalidate before polling: the catalog and the worker can wake winit
+        // together. Even returning to the same track cannot revive an old read.
+        let mut changed = false;
+        if let Some(open) = &mut self.opening {
+            if open.owner.is_none() {
+                open.owner = selected.map(Binding::from);
+            }
+            let owner = open.owner.as_ref();
+            if media.locked() || owner.is_some_and(|key| !selected.is_some_and(|s| key.matches(s)))
+            {
+                self.opening = None;
+                self.notice = None;
+                changed = true;
+            }
+        }
+        changed |= self.receive();
+        if self.document.is_none() && self.notice.is_none() {
+            self.hidden = false;
+            self.clock = None;
+            return changed;
+        }
         if self.document.is_some() && self.owner.is_none() {
             self.owner = selected.map(Binding::from);
         }
@@ -182,7 +243,7 @@ impl Local {
         } else {
             selected.and_then(|s| s.timeline)
         };
-        let changed = self.hidden != hidden || self.clock != clock;
+        changed |= self.hidden != hidden || self.clock != clock;
         self.hidden = hidden;
         self.clock = clock;
         changed
@@ -205,11 +266,12 @@ impl Local {
     }
 
     pub fn apply(&mut self, action: Action) {
-        if self.pending.is_some() {
+        if self.pending.is_some() && (self.saving.is_some() || !matches!(action, Action::Close)) {
             return;
         }
         self.notice = None;
         if matches!(action, Action::Close) {
+            self.opening = None;
             self.document = None;
             self.owner = None;
             self.clock = None;
@@ -341,6 +403,105 @@ mod tests {
             }],
             current: Some(SessionId(id)),
         });
+    }
+
+    // With no winit proxy installed, supply controlled worker completions.
+    // Deliver in event order without depending on disk speed or sleeps.
+    fn hold(local: &mut Local) -> mpsc::SyncSender<Reply> {
+        let (tx, rx) = mpsc::sync_channel(1);
+        assert!(local.pending.replace(rx).is_none());
+        tx
+    }
+
+    fn loaded(path: &str) -> Reply {
+        let mut file = local().document.unwrap();
+        file.path = path.into();
+        Ok(Done::Loaded(file))
+    }
+
+    #[test]
+    fn latest_open_waits_for_the_old_read_and_ignores_its_result() {
+        let mut media = Selection::default();
+        let mut lyrics = Local::default();
+        select(&mut media, 1, "A", None);
+        lyrics.load("A.lrc".into(), &media);
+        let a = hold(&mut lyrics);
+        select(&mut media, 1, "B", None);
+        lyrics.sync(&media);
+        lyrics.load("first.lrc".into(), &media);
+        lyrics.load("B.lrc".into(), &media);
+        let open = lyrics.opening.as_ref().unwrap();
+        assert_eq!(open.queued_path, Some("B.lrc".into()));
+
+        a.send(loaded("A.lrc")).unwrap();
+        lyrics.sync(&media);
+        assert!(lyrics.document.is_none());
+        assert!(lyrics.opening.as_ref().unwrap().queued_path.is_none());
+        let b = hold(&mut lyrics);
+        b.send(loaded("B.lrc")).unwrap();
+        lyrics.sync(&media);
+        assert!(lyrics.active());
+        assert_eq!(lyrics.document.unwrap().path, PathBuf::from("B.lrc"));
+    }
+
+    #[test]
+    fn a_selection_change_invalidates_a_ready_reply_before_commit() {
+        let mut media = Selection::default();
+        let mut lyrics = Local::default();
+        lyrics.load("startup.lrc".into(), &media);
+        let tx = hold(&mut lyrics);
+        select(&mut media, 1, "same title", None);
+        lyrics.sync(&media);
+        tx.send(loaded("startup.lrc")).unwrap();
+        select(&mut media, 2, "same title", None);
+        lyrics.sync(&media);
+        assert!(lyrics.document.is_none());
+        assert!(lyrics.notice.is_none());
+    }
+
+    #[test]
+    fn closing_or_locking_cancels_a_read_even_if_the_track_returns() {
+        let mut media = Selection::default();
+        select(&mut media, 1, "A", None);
+        for close in [true, false] {
+            let mut lyrics = Local::default();
+            lyrics.load("A.lrc".into(), &media);
+            let tx = hold(&mut lyrics);
+            if close {
+                lyrics.apply(Action::Close);
+            } else {
+                media.update(Snapshot::Locked);
+                lyrics.sync(&media);
+                select(&mut media, 1, "A", None);
+            }
+            tx.send(loaded("A.lrc")).unwrap();
+            lyrics.sync(&media);
+            assert!(lyrics.document.is_none());
+            assert!(lyrics.notice.is_none());
+        }
+    }
+
+    #[test]
+    fn delayed_open_cannot_replace_the_current_tracks_document() {
+        let mut lyrics = local();
+        let mut media = Selection::default();
+        select(&mut media, 1, "B", None);
+        lyrics.sync(&media);
+        lyrics.apply(Action::Shift(50));
+
+        select(&mut media, 1, "A", None);
+        lyrics.sync(&media);
+        lyrics.load("A.lrc".into(), &media);
+        let tx = hold(&mut lyrics);
+        select(&mut media, 1, "B", None);
+        lyrics.sync(&media);
+
+        tx.send(loaded("A.lrc")).unwrap();
+        lyrics.sync(&media);
+        assert!(lyrics.active());
+        let current = lyrics.document.unwrap();
+        assert_eq!(current.path, PathBuf::from("test.lrc"));
+        assert_eq!(current.adjustment, 50);
     }
 
     #[test]
