@@ -5,12 +5,16 @@ Branch `feat/lyrics` starts at `c4c9f1d` on main after PR #11.
 The highlighted line follows the selected Windows timeline. Save a signed
 adjustment per file with F9.
 
-[Windows checks](DEVELOPMENT.md#local-lyrics) passed at `1e3259e` on stable
-MSVC. Format, check, strict Clippy, 46 automated tests, version, startup and
-release build passed. Eight window tests and the silent WinRT fixture passed
-in debug and release. The fixture verified paused seeks from 2 to 42 to 6 s.
-A separate window probe checked highlighted lines, timed transitions and
-[idle behavior](PERFORMANCE.md#local-lyrics).
+While a file operation runs, Hibiki queues the latest file selection.
+Switching tracks or sessions invalidates pending reads. A failed save
+preserves the edit and reports the canceled open.
+
+[Windows checks](DEVELOPMENT.md#local-lyrics) passed at `0773a12` on stable
+MSVC. Format, check, strict Clippy, version, startup and release build passed.
+In debug and release, 52 automated tests, eight window tests and the silent
+WinRT fixture passed. Six tests cover delayed replies and save ordering.
+The fixture verified paused seeks from 2 to 42 to 6 s. The earlier window
+probe covered timed transitions and [idle behavior](PERFORMANCE.md#local-lyrics).
 
 The owner verified the offset and confirmed that lyrics stayed in sync
 when seeking forward, seeking backward and pausing in their usual player.

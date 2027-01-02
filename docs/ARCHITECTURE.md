@@ -74,6 +74,34 @@ timing and text layout separate. Cache glyphs and textures with explicit
 budgets. Use bounded queues for worker updates and keep only the newest
 visual snapshot. Preserve control events in order.
 
+## Future lyrics architecture
+
+The current implementation opens local LRC files only. Keep these boundaries
+when a second source or a richer display format needs them.
+
+- **Document and storage.** Let a document carry text, timing and provenance.
+  Keep the file path, companion format and write permissions in the local
+  adapter. Treat user corrections as separate from cached content. Identify
+  the recording and lyric revision before sharing a correction across files.
+- **Search and source selection.** Support manual candidate selection and
+  automatic matching using the selected session's metadata, including Spotify
+  data exposed by Windows when available. Ask the user when recordings are
+  ambiguous. Let users prioritize interchangeable providers. For both search
+  modes, use only authorized sources. Review terms and content rights before
+  enabling any source, including LRCLIB and community providers. Require opt-in
+  before sending listening metadata and disclose the fields. Cache results
+  only where permitted and respect expiry. See [requirements](REQUIREMENTS.md).
+- **Request lifetime.** Keep each result tied to its request and selection.
+  Before introducing parallel searches, add a request generation, invalidate
+  it on replacement and reject stale successes and errors before updating the
+  view. Cancel obsolete work when possible. Keep explicit writes independent.
+- **Timing and presentation.** Preserve original text, translations and
+  romanization as distinct variants of a line, even at identical timestamps.
+  Retain optional word intervals and fall back to line timing. Keep untimed
+  text available for manual reading. Let the renderer choose fonts, layout
+  and highlights from a view of the data. Keep status messages separate from
+  the lyrics. Reuse the playback clock and schedule the next visible change.
+
 ## Window input
 
 The [Windows input adapter](../apps/desktop/src/desktop/input.rs) keeps mouse

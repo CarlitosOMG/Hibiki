@@ -32,6 +32,11 @@ Use `cargo run --locked -p hibiki -- --version` to print the version and exit.
    restores that value. To remove the correction, reset it and save again.
    Closing or replacing the file discards unsaved changes.
 
+If you open several files in quick succession, Hibiki keeps the last
+selection. **F9 → Close lyrics** cancels pending reads. A new file waits for
+an explicit save to finish. If the save fails, Hibiki cancels the open and
+keeps your adjustment. Check F9, retry saving and open the file again.
+
 Use a local UTF-8 file or UTF-16 with a byte order mark, up to 1 MiB.
 Each timed line starts with a timestamp such as `[00:12.50]`. Multiple
 timestamps can share one line. A timed blank line clears the highlight.

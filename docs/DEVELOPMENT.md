@@ -70,6 +70,13 @@ editor click checks above on an interactive desktop.
 
 ### Local lyrics
 
+Run `cargo test --locked -p hibiki --bin hibiki desktop::lyrics::tests` to
+exercise delayed reads without a desktop. The tests control worker replies
+through channels. They cover an open for A completing after a switch to B,
+a queued replacement, a ready reply arriving with a new session, desktop
+lock and Close. They also verify that a pending save finishes against its
+original document and a failed save preserves the unsaved correction.
+
 The ignored [media fixture](../apps/desktop/src/desktop/windows_media/tests.rs)
 publishes paused positions of 2, 42 and 6 seconds. It checks the cue selected
 from each Windows snapshot. The ignored [window suite](../apps/desktop/tests/window.rs)
