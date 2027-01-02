@@ -16,13 +16,11 @@ use winit::{
 
 pub(super) fn show(window: &Window, local: &Local) -> Result<Option<Action>> {
     let mut menu = Popup::new()?;
-    if local.pending.is_some() {
-        menu.item("Lyrics file operation in progress", false, None)?;
-    } else {
-        menu.item("&Open local LRC…", false, Some(Action::Open))?;
-        if let Some(status) = local.notice {
-            menu.item(status, false, None)?;
-        }
+    menu.item("&Open local LRC…", false, Some(Action::Open))?;
+    if let Some(status) = local.notice {
+        menu.item(status, false, None)?;
+    }
+    if local.pending.is_none() {
         if local.hidden {
             menu.item(
                 "Hidden · Return to the original track or open a file",
@@ -54,10 +52,10 @@ pub(super) fn show(window: &Window, local: &Local) -> Result<Option<Action>> {
             menu.item("&Reset adjustment", false, Some(Action::Reset))?;
             menu.item("&Save adjustment", false, Some(Action::Save))?;
         }
-        if local.document.is_some() || local.notice.is_some() {
-            menu.separator()?;
-            menu.item("&Close lyrics", false, Some(Action::Close))?;
-        }
+    }
+    if local.saving.is_none() && (local.document.is_some() || local.notice.is_some()) {
+        menu.separator()?;
+        menu.item("&Close lyrics", false, Some(Action::Close))?;
     }
     menu.show(window, false)
 }
