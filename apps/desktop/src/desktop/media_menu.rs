@@ -6,6 +6,7 @@ use winit::window::Window;
 #[derive(Clone, Copy)]
 pub(super) enum Choice {
     Lighting,
+    Lyrics,
     Follow,
     Pin(SessionId),
     Refresh,
@@ -102,6 +103,7 @@ pub(super) fn choose(
     }
     menu.item("&Refresh sessions", false, Some(Choice::Refresh))?;
     menu.item("&Edge lighting…\tF7", false, Some(Choice::Lighting))?;
+    menu.item("&Lyrics…\tF9", false, Some(Choice::Lyrics))?;
     menu.show(window, at_cursor)
 }
 

@@ -1,7 +1,11 @@
 //! One explicitly loaded file. Session selection remains owned by the media model.
+mod menu;
 use hibiki::lyrics::file as storage;
 
-use hibiki::media::{InstanceId, Selection, Session, Timeline, Track};
+use hibiki::{
+    lyrics::MAX_OFFSET,
+    media::{InstanceId, Selection, Session, Timeline, Track},
+};
 use std::{
     path::PathBuf,
     sync::mpsc::{self, Receiver},
@@ -9,7 +13,16 @@ use std::{
     time::Instant,
 };
 use storage::Document;
-use winit::event_loop::EventLoopProxy;
+use winit::{event_loop::EventLoopProxy, window::Window};
+
+#[derive(Clone, Copy)]
+pub(super) enum Action {
+    Open,
+    Shift(i64),
+    Reset,
+    Save,
+    Close,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Caption {
@@ -32,7 +45,12 @@ impl Binding {
     }
 }
 
-type Reply = Result<(Document, Option<Binding>), &'static str>;
+enum Done {
+    Loaded(Document, Option<Binding>),
+    Saved(i64),
+}
+
+type Reply = Result<Done, &'static str>;
 
 #[derive(Default)]
 pub(super) struct Local {
@@ -42,6 +60,7 @@ pub(super) struct Local {
     hidden: bool,
     notice: Option<&'static str>,
     pending: Option<Receiver<Reply>>,
+    saving: Option<SaveJob>,
     proxy: Option<EventLoopProxy<()>>,
 }
 
@@ -69,8 +88,40 @@ impl Local {
         .into()
     }
 
+    pub fn active(&self) -> bool {
+        self.document.is_some() && !self.hidden && self.pending.is_none()
+    }
+
     pub fn install(&mut self, proxy: EventLoopProxy<()>) {
         self.proxy = Some(proxy);
+    }
+
+    // At most one read or explicit save is in flight. Capture all inputs
+    // before leaving the UI thread, including the selected media instance.
+    fn start(&mut self, saving: bool, task: impl FnOnce() -> Reply + Send + 'static) {
+        let Some(proxy) = self.proxy.clone() else {
+            return;
+        };
+        let (tx, rx) = mpsc::sync_channel(1);
+        self.notice = Some(if saving {
+            "Saving adjustment…"
+        } else {
+            "Opening LRC…"
+        });
+        if let Ok(job) = thread::Builder::new()
+            .name("local-lrc".into())
+            .spawn(move || {
+                let _ = tx.send(task());
+                let _ = proxy.send_event(());
+            })
+        {
+            if saving {
+                self.saving = Some(SaveJob(Some(job)));
+            }
+            self.pending = Some(rx);
+        } else {
+            self.notice = Some("Cannot start lyrics worker");
+        }
     }
 
     pub fn load(&mut self, path: PathBuf, media: &Selection) {
@@ -78,23 +129,9 @@ impl Local {
             return;
         }
         let owner = media.selected().map(Binding::from);
-        let Some(proxy) = self.proxy.clone() else {
-            return;
-        };
-        let (tx, rx) = mpsc::sync_channel(1);
-        self.notice = Some("Opening LRC…");
-        if thread::Builder::new()
-            .name("local-lrc".into())
-            .spawn(move || {
-                let _ = tx.send(storage::load(path).map(|file| (file, owner)));
-                let _ = proxy.send_event(());
-            })
-            .is_ok()
-        {
-            self.pending = Some(rx);
-        } else {
-            self.notice = Some("Cannot start lyrics worker");
-        }
+        self.start(false, move || {
+            storage::load(path).map(|file| Done::Loaded(file, owner))
+        });
     }
 
     pub fn receive(&mut self) -> bool {
@@ -107,11 +144,18 @@ impl Local {
             Err(mpsc::TryRecvError::Disconnected) => Err("Lyrics worker stopped"),
         };
         self.pending = None;
+        self.saving = None;
         self.notice = match result {
-            Ok((file, owner)) => {
+            Ok(Done::Loaded(file, owner)) => {
                 self.document = Some(file);
                 self.owner = owner;
                 None
+            }
+            Ok(Done::Saved(value)) => {
+                if let Some(file) = &mut self.document {
+                    file.saved = value;
+                }
+                Some("Adjustment saved")
             }
             Err(error) => Some(error),
         };
@@ -142,6 +186,57 @@ impl Local {
         self.hidden = hidden;
         self.clock = clock;
         changed
+    }
+
+    pub fn choose(&mut self, window: &Window, media: &Selection) {
+        if media.locked() {
+            return;
+        }
+        match menu::show(window, self) {
+            Ok(Some(Action::Open)) => match menu::pick(window) {
+                Ok(Some(path)) => self.load(path, media),
+                Ok(None) => {}
+                Err(_) => self.notice = Some("Cannot open the file picker"),
+            },
+            Ok(Some(action)) => self.apply(action),
+            Ok(None) => {}
+            Err(error) => eprintln!("Cannot open lyrics menu: {error}"),
+        }
+    }
+
+    pub fn apply(&mut self, action: Action) {
+        if self.pending.is_some() {
+            return;
+        }
+        self.notice = None;
+        if matches!(action, Action::Close) {
+            self.document = None;
+            self.owner = None;
+            self.clock = None;
+            return;
+        }
+        let Some(file) = &mut self.document else {
+            return;
+        };
+        match action {
+            Action::Shift(delta) => {
+                file.adjustment = file
+                    .adjustment
+                    .saturating_add(delta)
+                    .clamp(-MAX_OFFSET, MAX_OFFSET)
+            }
+            Action::Reset => file.adjustment = 0,
+            Action::Save => {
+                let path = file.path.clone();
+                let value = file.adjustment;
+                self.start(true, move || {
+                    storage::save(&path, value)
+                        .map(|()| Done::Saved(value))
+                        .map_err(|_| "Cannot save · Check folder permissions or companion file")
+                });
+            }
+            _ => {}
+        }
     }
 
     pub fn view(&self, now: Instant) -> (Option<Caption>, Option<Instant>) {
@@ -194,6 +289,17 @@ impl Local {
             }),
             deadline,
         )
+    }
+}
+
+struct SaveJob(Option<thread::JoinHandle<()>>);
+
+impl Drop for SaveJob {
+    fn drop(&mut self) {
+        // A close immediately after Save must not truncate a new companion.
+        if let Some(worker) = self.0.take() {
+            let _ = worker.join();
+        }
     }
 }
 
@@ -268,6 +374,13 @@ mod tests {
             assert_eq!(cue.unwrap().current, line);
             assert_eq!(deadline, None);
         }
+        lyrics.apply(Action::Shift(50));
+        assert_eq!(lyrics.view(now).0.unwrap().current, "middle");
+        assert!(lyrics.badge().ends_with("ms*"));
+        lyrics.apply(Action::Reset);
+        assert_eq!(lyrics.view(now).0.unwrap().current, "start");
+        lyrics.apply(Action::Close);
+        assert_eq!(lyrics.view(now), (None, None));
     }
 
     #[test]
@@ -280,16 +393,16 @@ mod tests {
         assert!(lyrics.view(now).1.is_none());
         select(&mut selection, 1, "first", None);
         lyrics.sync(&selection);
-        assert!(lyrics.view(now).0.is_some());
+        assert!(lyrics.active());
         for (id, title) in [(1, "different"), (2, "first")] {
             select(&mut selection, id, title, None);
             lyrics.sync(&selection);
             assert_eq!(lyrics.view(now), (None, None));
-            assert!(lyrics.view(now).0.is_none());
+            assert!(!lyrics.active());
         }
         select(&mut selection, 1, "first", None);
         lyrics.sync(&selection);
-        assert!(lyrics.view(now).0.is_some());
+        assert!(lyrics.active());
         selection.update(Snapshot::Locked);
         lyrics.sync(&selection);
         assert_eq!(lyrics.view(now), (None, None));

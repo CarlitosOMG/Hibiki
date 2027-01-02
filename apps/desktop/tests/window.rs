@@ -17,7 +17,7 @@ use windows_sys::{
         },
         UI::Input::KeyboardAndMouse::{
             MAPVK_VK_TO_VSC, MOD_CONTROL, MOD_SHIFT, MapVirtualKeyW, RegisterHotKey,
-            UnregisterHotKey, VK_ESCAPE, VK_F6, VK_F7, VK_F8,
+            UnregisterHotKey, VK_ESCAPE, VK_F6, VK_F7, VK_F8, VK_F9, VK_LEFT, VK_RIGHT,
         },
         UI::WindowsAndMessaging::*,
     },
@@ -83,7 +83,14 @@ fn start_app() -> (TestProcess, HWND) {
 }
 
 fn launch(root: Option<&Path>) -> (TestProcess, HWND) {
+    launch_with_lyrics(root, None)
+}
+
+fn launch_with_lyrics(root: Option<&Path>, path: Option<&Path>) -> (TestProcess, HWND) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hibiki"));
+    if let Some(path) = path {
+        command.arg("--lrc").arg(path);
+    }
     command.env_remove("LOCALAPPDATA");
     if let Some(root) = root {
         command.env("LOCALAPPDATA", root);
@@ -227,6 +234,10 @@ fn resize_minimize_restore_and_close() {
 }
 
 fn choose_edge(hwnd: HWND, key: char) {
+    choose_popup(hwnd, VK_F7, key)
+}
+
+fn choose_popup(hwnd: HWND, shortcut: u16, key: char) {
     // SAFETY: Only query the child window's menu and post scalar keys to it.
     unsafe {
         let thread = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
@@ -237,10 +248,10 @@ fn choose_edge(hwnd: HWND, key: char) {
             };
             GetGUIThreadInfo(thread, &mut info) != 0 && info.hwndMenuOwner == hwnd
         };
-        press(hwnd, VK_F7);
-        wait_for("edge menu", opened);
+        press(hwnd, shortcut);
+        wait_for("popup menu", opened);
         assert_ne!(PostMessageW(hwnd, WM_CHAR, key as usize, 1), 0);
-        wait_for("edge selection", || !opened());
+        wait_for("popup dismissal", || !opened());
     }
 }
 
@@ -594,4 +605,37 @@ fn player_menu_stays_interactive_beside_the_native_drag_handle() {
     }
     wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
     assert!(app.0.wait().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires an interactive Windows desktop"]
+fn local_lrc_adjustment_survives_reopening_and_leaves_source_intact() {
+    let _guard = DESKTOP.lock().unwrap_or_else(|err| err.into_inner());
+    let dir = std::env::temp_dir().join(format!("hibiki-lyrics-window-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("timing 日.lrc");
+    let example = "[00:00.00]zero\n[00:05.12]five\n[00:15.00]fifteen";
+    std::fs::write(&path, example).unwrap();
+
+    for (initial, key, expected) in [("+0", VK_LEFT, "+50"), ("+50", VK_RIGHT, "+0")] {
+        let (mut app, hwnd) = launch_with_lyrics(None, Some(&path));
+        let badge = |value: &str| title(hwnd).contains(&format!("F9: {value} ms"));
+        wait_for("load the local LRC", || badge(initial));
+        press(hwnd, key);
+        wait_for("adjust the current lyrics", || {
+            badge(expected) && title(hwnd).contains("ms*")
+        });
+        choose_popup(hwnd, VK_F9, 's');
+        wait_for("save the adjustment", || {
+            badge(expected) && !title(hwnd).contains("ms*")
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), example);
+        // SAFETY: Post a scalar close message to the isolated child.
+        assert_ne!(unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) }, 0);
+        wait_for("clean exit", || app.0.try_wait().unwrap().is_some());
+        assert!(app.0.wait().unwrap().success());
+    }
+    std::fs::remove_file(dir.join("timing 日.lrc.hibiki-offset")).unwrap();
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
 }

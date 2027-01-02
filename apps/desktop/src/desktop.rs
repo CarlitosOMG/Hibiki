@@ -119,6 +119,13 @@ impl Desktop {
         }
     }
 
+    fn choose_lyrics(&mut self) {
+        if let Some(renderer) = &self.renderer {
+            self.lyrics.choose(&renderer.window, &self.media);
+            self.sync_lyrics(true);
+        }
+    }
+
     fn sync_lighting(&mut self, locked: bool) {
         let changed = if locked {
             self.lighting.suspend()
@@ -137,7 +144,7 @@ impl Desktop {
 
     fn title(&self) -> String {
         format!(
-            "{} | F6: media | F7: edges | LRC: {} | {}{}",
+            "{} | F6: media | F7: edges | F9: {} | {}{}",
             self.click_through.title(),
             self.lyrics.badge(),
             if self.command_failed {
@@ -273,6 +280,23 @@ impl ApplicationHandler for Desktop {
             } if key.state == ElementState::Pressed && !key.repeat => Some(&key.logical_key),
             _ => None,
         };
+        if self.click_through.interactive() {
+            match shortcut {
+                Some(Key::Named(NamedKey::F9)) => {
+                    self.choose_lyrics();
+                    return;
+                }
+                Some(Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight)))
+                    if self.lyrics.active() =>
+                {
+                    let delta = if *key == NamedKey::ArrowLeft { 50 } else { -50 };
+                    self.lyrics.apply(lyrics::Action::Shift(delta));
+                    self.sync_lyrics(true);
+                    return;
+                }
+                _ => {}
+            }
+        }
         if shortcut == Some(&Key::Named(NamedKey::F7)) && self.click_through.interactive() {
             self.choose_edges();
             return;
@@ -289,6 +313,7 @@ impl ApplicationHandler for Desktop {
                 Ok(Some(media_menu::Choice::Send(request))) => {
                     self.command_failed = !self.monitor.as_ref().is_some_and(|m| m.submit(request));
                 }
+                Ok(Some(media_menu::Choice::Lyrics)) => self.choose_lyrics(),
                 Ok(Some(media_menu::Choice::Lighting)) => self.choose_edges(),
                 Ok(Some(media_menu::Choice::Follow)) => self.media.pin(None),
                 Ok(Some(media_menu::Choice::Pin(id))) => self.media.pin(Some(id)),
